@@ -28,7 +28,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         new Post(
             denormalizationContext: ['groups' => ['shuttle_schedule:write']],
             normalizationContext: ['groups' => ['shuttle_schedule:read']],
-            security: "is_granted('ROLE_ADMIN')",
+            security: "is_granted('ROLE_EDITOR')",
             processor: ShuttleScheduleUuidGenerator::class
         ),
         new Get(
@@ -38,15 +38,15 @@ use Symfony\Component\Validator\Constraints as Assert;
         new Put(
             denormalizationContext: ['groups' => ['shuttle_schedule:write']],
             normalizationContext: ['groups' => ['shuttle_schedule:read']],
-            security: "is_granted('ROLE_ADMIN')"
+            security: "is_granted('ROLE_EDITOR')"
         ),
         new Patch(
             denormalizationContext: ['groups' => ['shuttle_schedule:write']],
             normalizationContext: ['groups' => ['shuttle_schedule:read']],
-            security: "is_granted('ROLE_ADMIN')"
+            security: "is_granted('ROLE_EDITOR')"
         ),
         new Delete(
-            security: "is_granted('ROLE_ADMIN')"
+            security: "is_granted('ROLE_EDITOR')"
         ),
     ],
     normalizationContext: ['groups' => ['shuttle_schedule:read']],

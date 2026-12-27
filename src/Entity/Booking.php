@@ -38,15 +38,15 @@ use Symfony\Component\Validator\Constraints as Assert;
         new Put(
             denormalizationContext: ['groups' => ['booking:write']],
             normalizationContext: ['groups' => ['booking:read']],
-            security: "is_granted('ROLE_ADMIN')"
+            security: "is_granted('ROLE_EDITOR')"
         ),
         new Patch(
             denormalizationContext: ['groups' => ['booking:write']],
             normalizationContext: ['groups' => ['booking:read']],
-            security: "is_granted('ROLE_ADMIN')"
+            security: "is_granted('ROLE_EDITOR')"
         ),
         new Delete(
-            security: "is_granted('ROLE_ADMIN')"
+            security: "is_granted('ROLE_EDITOR')"
         ),
     ],
     normalizationContext: ['groups' => ['booking:read']],

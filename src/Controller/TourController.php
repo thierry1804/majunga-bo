@@ -35,10 +35,10 @@ class TourController extends AbstractController
             );
         }
 
-        // Vérifier les permissions (seuls les admins peuvent modifier)
-        if (!in_array('ROLE_ADMIN', $user->getRoles(), true)) {
+        // Vérifier les permissions (éditeurs et admins)
+        if (!$this->isGranted('ROLE_EDITOR')) {
             return new JsonResponse(
-                ['message' => 'Accès refusé. Seuls les administrateurs peuvent modifier les tours.'],
+                ['message' => 'Accès refusé. Seuls les éditeurs et les administrateurs peuvent modifier les tours.'],
                 Response::HTTP_FORBIDDEN
             );
         }
@@ -103,10 +103,10 @@ class TourController extends AbstractController
             );
         }
 
-        // Vérifier les permissions (seuls les admins peuvent modifier)
-        if (!in_array('ROLE_ADMIN', $user->getRoles(), true)) {
+        // Vérifier les permissions (éditeurs et admins)
+        if (!$this->isGranted('ROLE_EDITOR')) {
             return new JsonResponse(
-                ['message' => 'Accès refusé. Seuls les administrateurs peuvent modifier les tours.'],
+                ['message' => 'Accès refusé. Seuls les éditeurs et les administrateurs peuvent modifier les tours.'],
                 Response::HTTP_FORBIDDEN
             );
         }
@@ -175,10 +175,10 @@ class TourController extends AbstractController
             );
         }
 
-        // Vérifier les permissions (seuls les admins peuvent modifier)
-        if (!in_array('ROLE_ADMIN', $user->getRoles(), true)) {
+        // Vérifier les permissions (éditeurs et admins)
+        if (!$this->isGranted('ROLE_EDITOR')) {
             return new JsonResponse(
-                ['message' => 'Accès refusé. Seuls les administrateurs peuvent modifier les tours.'],
+                ['message' => 'Accès refusé. Seuls les éditeurs et les administrateurs peuvent modifier les tours.'],
                 Response::HTTP_FORBIDDEN
             );
         }
