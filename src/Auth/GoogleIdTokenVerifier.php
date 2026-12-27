@@ -28,7 +28,12 @@ final class GoogleIdTokenVerifier
         return '' !== $this->clientId;
     }
 
-    /** @return string l'adresse e-mail vérifiée par Google, en minuscules */
+    /**
+     * @return string l'adresse e-mail vérifiée par Google, en minuscules
+     *
+     * @throws InvalidGoogleToken
+     * @throws GoogleKeysUnavailable
+     */
     public function verify(string $idToken): string
     {
         if (!$this->isConfigured() || '' === $idToken) {
@@ -41,8 +46,14 @@ final class GoogleIdTokenVerifier
 
                 return $this->http->request('GET', self::JWKS_URL, ['timeout' => 5])->toArray();
             });
+            $keys = JWK::parseKeySet($jwks, 'RS256');
+        } catch (\Throwable $e) {
+            throw new GoogleKeysUnavailable($e->getMessage(), 0, $e);
+        }
+
+        try {
             JWT::$leeway = 30;
-            $claims = (array) JWT::decode($idToken, JWK::parseKeySet($jwks, 'RS256'));
+            $claims = (array) JWT::decode($idToken, $keys);
         } catch (\Throwable $e) {
             throw new InvalidGoogleToken('', 0, $e);
         }

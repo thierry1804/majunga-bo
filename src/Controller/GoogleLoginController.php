@@ -3,9 +3,11 @@
 namespace App\Controller;
 
 use App\Auth\GoogleIdTokenVerifier;
+use App\Auth\GoogleKeysUnavailable;
 use App\Auth\InvalidGoogleToken;
 use App\Repository\UserRepository;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -22,6 +24,7 @@ final class GoogleLoginController
         private readonly JWTTokenManagerInterface $jwtManager,
         #[Autowire(service: 'limiter.login')]
         private readonly RateLimiterFactory $limiter,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
@@ -43,6 +46,10 @@ final class GoogleLoginController
             $email = $this->verifier->verify($credential);
         } catch (InvalidGoogleToken) {
             return $this->refuse('Connexion Google refusée.', Response::HTTP_UNAUTHORIZED);
+        } catch (GoogleKeysUnavailable $e) {
+            $this->logger->error('Connexion Google : clés de Google illisibles.', ['exception' => $e]);
+
+            return $this->refuse('La connexion Google est momentanément indisponible.', Response::HTTP_SERVICE_UNAVAILABLE);
         }
 
         $user = $this->users->findOneByEmailIgnoringCase($email);

@@ -49,6 +49,13 @@ try {
     check('e-mail inconnu : 401 et message', 401 === $status && 'Aucun compte n\'est associé à cette adresse Google.' === ($body['message'] ?? null));
     check('e-mail inconnu : aucun compte créé', $users() === $before);
 
+    $db->insert('`user`', ['email' => 'josé@example.test', 'roles' => '["ROLE_ADMIN"]', 'password' => 'x']);
+    [$status] = call($kernel, 'POST', '/api/login/google', ['credential' => googleToken($key, ['email' => 'jose@example.test'])]);
+    check('adresse qui ne diffère que par un accent : 401', 401 === $status);
+    [$status] = call($kernel, 'POST', '/api/login/google', ['credential' => googleToken($key, ['email' => 'josé@example.test'])]);
+    check('adresse accentuée exacte : 200', 200 === $status);
+    $before = $users();
+
     [$status, $body] = call($kernel, 'POST', '/api/login/google', ['credential' => 'pas-un-jeton']);
     check('jeton refusé : 401 et message', 401 === $status && 'Connexion Google refusée.' === ($body['message'] ?? null));
     [$status] = call($kernel, 'POST', '/api/login/google', ['credential' => ['tableau']]);

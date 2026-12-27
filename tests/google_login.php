@@ -1,8 +1,11 @@
 <?php
 /** php tests/google_login.php */
 use App\Auth\GoogleIdTokenVerifier;
+use App\Auth\GoogleKeysUnavailable;
 use App\Auth\InvalidGoogleToken;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 
 require __DIR__.'/support.php';
 
@@ -27,6 +30,15 @@ foreach ($refused as $label => $token) {
     } catch (InvalidGoogleToken) {
         check("jeton refusé : $label", true);
     }
+}
+
+// Une panne chez nous ne doit pas passer pour un jeton refusé
+$down = new GoogleIdTokenVerifier(new MockHttpClient(new MockResponse('', ['http_code' => 500])), new ArrayAdapter(), TEST_CLIENT_ID);
+try {
+    $down->verify(googleToken($key));
+    check('clés Google injoignables : signalé comme panne', false);
+} catch (\Throwable $e) {
+    check('clés Google injoignables : signalé comme panne', $e instanceof GoogleKeysUnavailable);
 }
 
 exit($failures ? 1 : 0);

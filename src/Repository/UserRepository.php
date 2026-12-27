@@ -36,11 +36,19 @@ class UserRepository extends ServiceEntityRepository implements PasswordUpgrader
     /** $email doit être en minuscules. */
     public function findOneByEmailIgnoringCase(string $email): ?User
     {
-        return $this->createQueryBuilder('u')
+        $candidates = $this->createQueryBuilder('u')
             ->andWhere('LOWER(u.email) = :email')
             ->setParameter('email', $email)
-            ->setMaxResults(1)
             ->getQuery()
-            ->getOneOrNullResult();
+            ->getResult();
+
+        // La base ignore aussi les accents (collation) : on exige la même adresse, à la casse près
+        foreach ($candidates as $user) {
+            if (mb_strtolower($user->getEmail()) === $email) {
+                return $user;
+            }
+        }
+
+        return null;
     }
 }
