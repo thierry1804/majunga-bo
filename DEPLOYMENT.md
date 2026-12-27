@@ -293,3 +293,28 @@ Pour toute question ou problème, consultez :
 - [Documentation Symfony](https://symfony.com/doc/current/deployment.html)
 - [Documentation GitHub Actions](https://docs.github.com/en/actions)
 
+## Migration `site_content` (éditeur de contenu du site)
+
+À passer en production **avant** de mettre en ligne le front correspondant.
+
+Avec un accès SSH :
+
+```bash
+php bin/console doctrine:migrations:migrate --no-interaction
+```
+
+Sans SSH, coller dans l'onglet SQL de phpMyAdmin (rejouable sans risque) :
+
+```sql
+CREATE TABLE IF NOT EXISTS site_content (
+    id INT AUTO_INCREMENT NOT NULL,
+    content_key VARCHAR(100) NOT NULL,
+    locale VARCHAR(2) NOT NULL,
+    value LONGTEXT NOT NULL,
+    UNIQUE INDEX uniq_site_content (content_key, locale),
+    PRIMARY KEY(id)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB;
+
+INSERT IGNORE INTO doctrine_migration_versions (version, executed_at, execution_time)
+VALUES ('DoctrineMigrations\\Version20261227120000', NOW(), 0);
+```
