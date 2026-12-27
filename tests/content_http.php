@@ -36,9 +36,22 @@ function call(string $method, string $path, ?array $body = null, ?string $jwt = 
 
 $content = fn () => call('GET', '/api/public/content')[1];
 
+/** Enregistre dans le brouillon puis publie, comme le fait l'écran « Modifier le site ». */
+function edit(string $method, string $path, ?array $body = null, ?string $jwt = null): array
+{
+    $answer = call($method, str_replace('/api/content/', '/api/layout/content/', $path), $body, $jwt);
+    if ($answer[0] < 300) {
+        [, $draft] = call('GET', '/api/layout', null, $jwt);
+        call('POST', '/api/layout/publish', ['revision' => $draft['revision'], 'stamp' => $draft['stamp']], $jwt);
+    }
+
+    return $answer;
+}
+
 $db->beginTransaction();
 try {
     $db->executeStatement('DELETE FROM site_content');
+    $db->executeStatement('DELETE FROM page_layout');
     $jwt = [];
     foreach (['admin' => '["ROLE_ADMIN"]', 'editeur' => '["ROLE_EDITOR"]', 'membre' => '["ROLE_USER"]'] as $who => $roles) {
         $db->insert('`user`', ['email' => "$who@contenu.test", 'roles' => $roles, 'password' => 'x']);
@@ -48,24 +61,24 @@ try {
     check('lecture publique, vide au départ', [200, []] === call('GET', '/api/public/content'));
 
     $title = ['values' => ['fr' => 'Venez voir', 'en' => 'Come and see']];
-    check('anonyme refusé', 401 === call('PUT', '/api/content/hero.title', $title)[0]);
-    check('simple compte refusé', 403 === call('PUT', '/api/content/hero.title', $title, $jwt['membre'])[0]);
-    check('simple compte refusé : suppression', 403 === call('DELETE', '/api/content/hero.title', null, $jwt['membre'])[0]);
+    check('anonyme refusé', 401 === edit('PUT', '/api/content/hero.title', $title)[0]);
+    check('simple compte refusé', 403 === edit('PUT', '/api/content/hero.title', $title, $jwt['membre'])[0]);
+    check('simple compte refusé : suppression', 403 === edit('DELETE', '/api/content/hero.title', null, $jwt['membre'])[0]);
     foreach (['editeur', 'admin'] as $who) {
-        check("$who enregistre un texte", 200 === call('PUT', '/api/content/hero.title', $title, $jwt[$who])[0]);
+        check("$who enregistre un texte", 200 === edit('PUT', '/api/content/hero.title', $title, $jwt[$who])[0]);
     }
     check('relu par le public', 'Venez voir' === ($content()['fr']['hero.title'] ?? null) && 'Come and see' === ($content()['en']['hero.title'] ?? null));
 
-    call('PUT', '/api/content/hero.title', ['values' => ['fr' => 'Bienvenue']], $jwt['editeur']);
+    edit('PUT', '/api/content/hero.title', ['values' => ['fr' => 'Bienvenue']], $jwt['editeur']);
     check('une langue non envoyée est gardée', 'Bienvenue' === $content()['fr']['hero.title'] && 'Come and see' === ($content()['en']['hero.title'] ?? null));
-    [, $saved] = call('PUT', '/api/content/hero.title', ['values' => ['en' => null]], $jwt['editeur']);
+    [, $saved] = edit('PUT', '/api/content/hero.title', ['values' => ['en' => null]], $jwt['editeur']);
     check('une langue à null revient au texte d\'origine', !isset($content()['en']['hero.title']) && 'Bienvenue' === $content()['fr']['hero.title']);
     check('la réponse donne tout ce qui reste', ['fr' => 'Bienvenue'] === ($saved['values'] ?? null));
 
-    check('coordonnée sans langue', 200 === call('PUT', '/api/content/contact.phone', ['values' => ['*' => '+261 34 00 000 00']], $jwt['editeur'])[0]);
+    check('coordonnée sans langue', 200 === edit('PUT', '/api/content/contact.phone', ['values' => ['*' => '+261 34 00 000 00']], $jwt['editeur'])[0]);
     check('relue', '+261 34 00 000 00' === ($content()['*']['contact.phone'] ?? null));
 
-    check('photo enregistrée', 200 === call('PUT', '/api/content/photo.hero', ['values' => ['*' => 'IMG-2026-6a1b2c.webp']], $jwt['editeur'])[0] && 'IMG-2026-6a1b2c.webp' === ($content()['*']['photo.hero'] ?? null));
+    check('photo enregistrée', 200 === edit('PUT', '/api/content/photo.hero', ['values' => ['*' => 'IMG-2026-6a1b2c.webp']], $jwt['editeur'])[0] && 'IMG-2026-6a1b2c.webp' === ($content()['*']['photo.hero'] ?? null));
 
     $tooBig = new \Symfony\Component\HttpFoundation\File\UploadedFile(__FILE__, 'photo.jpg', 'image/jpeg', \UPLOAD_ERR_INI_SIZE, true);
     $upload = $kernel->handle(Request::create('/api/images/upload', 'POST', [], [], ['image' => $tooBig], ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => "Bearer {$jwt['editeur']}"]));
@@ -73,17 +86,17 @@ try {
 
     $dirty = '<h2>Annulation</h2><p onclick="vol()">Gratuite <strong>48 h</strong> avant.<script>alert(1)</script></p>'
         .'<p><a href="javascript:alert(1)">piège</a> <a href="https://madabooking.mg">site</a> <a href="mailto:info@madabooking.mg">écrire</a></p><ul><li>Un</li></ul><img src=x onerror=alert(1)><iframe src="https://x.test"></iframe>';
-    [$code, $page] = call('PUT', '/api/content/page.terms', ['values' => ['fr' => $dirty]], $jwt['editeur']);
+    [$code, $page] = edit('PUT', '/api/content/page.terms', ['values' => ['fr' => $dirty]], $jwt['editeur']);
     $html = $content()['fr']['page.terms'] ?? '';
     check('page légale enregistrée', 200 === $code && str_contains($html, '<h2>Annulation</h2>') && str_contains($html, '<strong>48 h</strong>') && str_contains($html, '<li>Un</li>'));
     check('rien d\'exécutable ne passe', !preg_match('/script|onclick|onerror|javascript:|<iframe|<img|alert/i', $html));
     check('les liens sûrs restent, ouverts à part', str_contains($html, 'href="https://madabooking.mg"') && str_contains($html, 'href="mailto:info') && str_contains($html, 'rel="noopener noreferrer"'));
     check('la réponse est le texte nettoyé', $html === ($page['values']['fr'] ?? null));
     $long = '<p>'.str_repeat('a', 30000).'</p>';
-    call('PUT', '/api/content/page.privacy', ['values' => ['fr' => $long]], $jwt['editeur']);
+    edit('PUT', '/api/content/page.privacy', ['values' => ['fr' => $long]], $jwt['editeur']);
     check('un long texte n\'est pas tronqué', $long === ($content()['fr']['page.privacy'] ?? null));
-    check('page démesurée refusée', 422 === call('PUT', '/api/content/page.terms', ['values' => ['fr' => '<p>'.str_repeat('a', 61000).'</p>']], $jwt['editeur'])[0]);
-    call('PUT', '/api/content/page.privacy', ['values' => ['fr' => '<p></p><p> </p>']], $jwt['editeur']);
+    check('page démesurée refusée', 422 === edit('PUT', '/api/content/page.terms', ['values' => ['fr' => '<p>'.str_repeat('a', 61000).'</p>']], $jwt['editeur'])[0]);
+    edit('PUT', '/api/content/page.privacy', ['values' => ['fr' => '<p></p><p> </p>']], $jwt['editeur']);
     check('page sans texte : retirée', !isset($content()['fr']['page.privacy']));
 
     // La production (PHP 8.2) analyse le HTML autrement que PHP 8.4
@@ -93,7 +106,7 @@ try {
     }
 
     foreach (['shuttle.importantInfo.items.0', 'booking.form.seatsLeft_one', 'flights.title', 'booking.form.errors.disabled'] as $any) {
-        check("tout texte du site : $any", 200 === call('PUT', "/api/content/$any", ['values' => ['fr' => 'x']], $jwt['editeur'])[0]);
+        check("tout texte du site : $any", 200 === edit('PUT', "/api/content/$any", ['values' => ['fr' => 'x']], $jwt['editeur'])[0]);
     }
 
     $refused = [
@@ -114,18 +127,16 @@ try {
         'valeur non textuelle' => ['hero.title', ['fr' => ['x']]],
     ];
     foreach ($refused as $label => [$name, $values]) {
-        check("refusé : $label", 422 === call('PUT', "/api/content/$name", ['values' => $values], $jwt['editeur'])[0]);
+        check("refusé : $label", 422 === edit('PUT', "/api/content/$name", ['values' => $values], $jwt['editeur'])[0]);
     }
-    check('corps inattendu refusé', 422 === call('PUT', '/api/content/hero.title', ['n' => 1], $jwt['editeur'])[0]);
+    check('corps inattendu refusé', 422 === edit('PUT', '/api/content/hero.title', ['n' => 1], $jwt['editeur'])[0]);
     check('un refus ne change rien', 'Bienvenue' === $content()['fr']['hero.title']);
 
-    call('PUT', '/api/content/contact.phone', ['values' => ['*' => '+261 34 99 888 77']], $jwt['editeur']);
+    edit('PUT', '/api/content/contact.phone', ['values' => ['*' => '+261 34 99 888 77']], $jwt['editeur']);
     $brand = (new \App\Service\BrandContacts($kernel->getContainer()->get('doctrine')->getManager()))->all();
     check('les e-mails reprennent le numéro personnalisé', '+261 34 99 888 77' === $brand['phone'] && '+261349988877' === $brand['phoneLink']);
     check('et gardent le reste d\'origine', 'info@madabooking.mg' === $brand['email'] && 'https://wa.me/261326478291' === $brand['whatsappUrl']);
-    $db->executeStatement('DELETE FROM site_content');
-
-    check('retour au texte d\'origine', 204 === call('DELETE', '/api/content/hero.title', null, $jwt['editeur'])[0] && !isset($content()['fr']['hero.title']));
+    check('retour au texte d\'origine', 204 === edit('DELETE', '/api/content/hero.title', null, $jwt['editeur'])[0] && !isset($content()['fr']['hero.title']));
 } finally {
     $db->rollBack();
     $cache->delete('google_jwks');

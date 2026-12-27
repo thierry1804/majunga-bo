@@ -29,6 +29,30 @@ final class ContentKeys
         return \in_array($key, self::SHARED, true) || self::isPage($key) || self::isText($key);
     }
 
+    /**
+     * La valeur telle qu'elle sera gardée (null : texte d'origine), ou le message qui la refuse.
+     *
+     * @return array{0: ?string, 1: ?string}
+     */
+    public static function accept(string $key, string $locale, mixed $value): array
+    {
+        if (null !== $value && !\is_string($value)) {
+            return [null, 'Valeur invalide.'];
+        }
+        $value = trim((string) $value);
+        if ('' === $value) {
+            return [null, null];
+        }
+        if ($error = self::check($key, $locale, $value)) {
+            return [null, $error];
+        }
+        if (self::isPage($key)) {
+            $value = PageSanitizer::clean($value);
+        }
+
+        return ['' === $value ? null : $value, null];
+    }
+
     /** Message d'erreur, ou null si la valeur est acceptable. */
     public static function check(string $key, string $locale, string $value): ?string
     {

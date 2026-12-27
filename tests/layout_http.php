@@ -37,6 +37,9 @@ function call(string $method, string $path, ?array $body = null, ?string $jwt = 
 $ids = ['hero', 'trust', 'about', 'tours', 'shuttle', 'booking'];
 $page = fn (array $order, array $hidden = []) => ['format' => 1, 'sections' => array_map(fn ($id) => ['id' => $id, 'hidden' => \in_array($id, $hidden, true)], $order)];
 $public = fn () => call('GET', '/api/public/layout');
+$stamp = function () use (&$jwt) {
+    return call('GET', '/api/layout', null, $jwt['editeur'])[1]['stamp'] ?? null;
+};
 
 $db->beginTransaction();
 try {
@@ -49,21 +52,21 @@ try {
     $moved = $page(['hero', 'tours', 'trust', 'about', 'shuttle', 'booking'], ['trust']);
 
     check('rien de publié au départ', [200, []] === $public());
-    check('anonyme refusé', 401 === call('GET', '/api/layout')[0] && 401 === call('PUT', '/api/layout/draft', ['layout' => $moved, 'revision' => 0])[0] && 401 === call('POST', '/api/layout/publish', ['revision' => 0])[0]);
-    check('simple compte refusé', 403 === call('GET', '/api/layout', null, $jwt['membre'])[0] && 403 === call('PUT', '/api/layout/draft', ['layout' => $moved, 'revision' => 0], $jwt['membre'])[0] && 403 === call('POST', '/api/layout/publish', ['revision' => 0], $jwt['membre'])[0] && 403 === call('GET', '/api/layout/versions/1', null, $jwt['membre'])[0]);
+    check('anonyme refusé', 401 === call('GET', '/api/layout')[0] && 401 === call('PUT', '/api/layout/draft', ['layout' => $moved, 'revision' => 0])[0] && 401 === call('POST', '/api/layout/publish', ['revision' => 0, 'stamp' => 0])[0]);
+    check('simple compte refusé', 403 === call('GET', '/api/layout', null, $jwt['membre'])[0] && 403 === call('PUT', '/api/layout/draft', ['layout' => $moved, 'revision' => 0], $jwt['membre'])[0] && 403 === call('POST', '/api/layout/publish', ['revision' => 0, 'stamp' => 0], $jwt['membre'])[0] && 403 === call('GET', '/api/layout/versions/1', null, $jwt['membre'])[0]);
 
     [, $start] = call('GET', '/api/layout', null, $jwt['editeur']);
     check('pas encore de brouillon', null === $start['layout'] && 0 === $start['revision'] && [] === $start['versions']);
-    check('rien à publier', 422 === call('POST', '/api/layout/publish', ['revision' => 0], $jwt['editeur'])[0]);
+    check('rien à publier', 422 === call('POST', '/api/layout/publish', ['revision' => 0, 'stamp' => 0], $jwt['editeur'])[0]);
 
     [$code, $saved] = call('PUT', '/api/layout/draft', ['layout' => $moved, 'revision' => 0], $jwt['editeur']);
     check('brouillon enregistré', 200 === $code && 1 === $saved['revision']);
     check('le public ne voit pas le brouillon', [200, []] === $public());
     check('brouillon relu', $moved === call('GET', '/api/layout', null, $jwt['admin'])[1]['layout']);
     check('brouillon périmé refusé', 409 === call('PUT', '/api/layout/draft', ['layout' => $page($ids), 'revision' => 0], $jwt['admin'])[0]);
-    check('publication périmée refusée', 409 === call('POST', '/api/layout/publish', ['revision' => 0], $jwt['admin'])[0]);
+    check('publication périmée refusée', 409 === call('POST', '/api/layout/publish', ['revision' => 0, 'stamp' => 0], $jwt['admin'])[0]);
 
-    check('publication', 200 === call('POST', '/api/layout/publish', ['revision' => 1], $jwt['editeur'])[0]);
+    check('publication', 200 === call('POST', '/api/layout/publish', ['revision' => 1, 'stamp' => $stamp()], $jwt['editeur'])[0]);
     check('visible du public', [200, $moved] === $public());
 
     $refused = [
@@ -84,7 +87,7 @@ try {
     check('rien d\'autre que le prévu n\'est gardé', $page($ids) === call('GET', '/api/layout', null, $jwt['editeur'])[1]['layout']);
 
     for ($i = 2; $i < 26; ++$i) {
-        call('POST', '/api/layout/publish', ['revision' => 2], $jwt['editeur']);
+        call('POST', '/api/layout/publish', ['revision' => 2, 'stamp' => $stamp()], $jwt['editeur']);
     }
     $versions = call('GET', '/api/layout', null, $jwt['editeur'])[1]['versions'];
     check('20 versions gardées, la plus récente d\'abord', 20 === \count($versions) && $versions[0]['id'] > $versions[19]['id'] && 'editeur@layout.test' === $versions[0]['author']);
@@ -186,6 +189,67 @@ try {
     $put($looks);
     $revision = call('GET', '/api/layout', null, $jwt['editeur'])[1]['revision'];
     check('constructeur sans les styles : refusé', 409 === call('PUT', '/api/layout/draft', ['layout' => $page($ids), 'revision' => $revision, 'features' => 2], $jwt['editeur'])[0]);
+
+    // Lignes écrites avant les textes : la disposition seule
+    $db->executeStatement('DELETE FROM page_layout');
+    $db->executeStatement('DELETE FROM site_content');
+    $db->insert('site_content', ['content_key' => 'hero.city', 'locale' => 'fr', 'value' => 'Ancienne ville']);
+    $db->insert('page_layout', ['data' => json_encode($moved), 'revision' => 0, 'published_at' => '2026-12-01 00:00:00', 'author' => 'a@layout.test']);
+    $old = (int) $db->lastInsertId();
+    $db->insert('page_layout', ['slot' => 'draft', 'data' => json_encode($page($ids)), 'revision' => 4]);
+    check('ancienne version toujours en ligne', [200, $moved] === $public());
+    [, $legacy] = call('GET', '/api/layout', null, $jwt['editeur']);
+    check('ancien brouillon repris avec les textes en ligne', $page($ids) === $legacy['layout'] && 4 === $legacy['revision'] && ['fr' => ['hero.city' => 'Ancienne ville']] === $legacy['content']);
+    check('ancienne version : sans textes', ['layout' => $moved, 'content' => null] === call('GET', "/api/layout/versions/$old", null, $jwt['editeur'])[1]);
+
+    // Textes et photos : dans le brouillon, comme la disposition
+    $db->executeStatement('DELETE FROM page_layout');
+    $db->executeStatement('DELETE FROM site_content');
+    $db->insert('site_content', ['content_key' => 'hero.title', 'locale' => 'fr', 'value' => 'En ligne']);
+    $live = fn () => call('GET', '/api/public/content')[1];
+    $state = fn () => call('GET', '/api/layout', null, $jwt['editeur'])[1];
+    $write = fn (string $k, array $values) => call('PUT', "/api/layout/content/$k", ['values' => $values], $jwt['editeur']);
+    $publish = function () use ($state, &$jwt) {
+        $now = $state();
+
+        return call('POST', '/api/layout/publish', ['revision' => $now['revision'], 'stamp' => $now['stamp']], $jwt['editeur'])[0];
+    };
+    $start = $state();
+    check('le brouillon part de ce qui est en ligne', 'En ligne' === $start['content']['fr']['hero.title'] && $start['content'] === $start['published']['content']);
+    check('rien à publier sans changement', 422 === $publish());
+
+    check('textes : anonyme et simple compte refusés', 401 === call('PUT', '/api/layout/content/hero.title', ['values' => ['fr' => 'x']])[0] && 403 === call('PUT', '/api/layout/content/hero.title', ['values' => ['fr' => 'x']], $jwt['membre'])[0] && 403 === call('DELETE', '/api/layout/content/hero.title', null, $jwt['membre'])[0] && 403 === call('PUT', '/api/layout/content', ['content' => []], $jwt['membre'])[0] && 403 === call('POST', '/api/layout/discard', [], $jwt['membre'])[0]);
+    [$code, $answer] = $write('hero.title', ['fr' => 'Brouillon']);
+    check('texte enregistré dans le brouillon', 200 === $code && ['fr' => 'Brouillon'] === $answer['values']);
+    check('le public lit toujours l\'ancien', 'En ligne' === $live()['fr']['hero.title']);
+    check('le brouillon donne le nouveau', 'Brouillon' === $state()['content']['fr']['hero.title'] && 'En ligne' === $state()['published']['content']['fr']['hero.title']);
+    check('un texte ne change pas la révision de la disposition', 0 === $state()['revision']);
+    check('disposition enregistrée ensuite sans conflit', 200 === call('PUT', '/api/layout/draft', ['layout' => $moved, 'revision' => 0, 'features' => 3], $jwt['editeur'])[0] && 'Brouillon' === $state()['content']['fr']['hero.title']);
+    $write('contact.phone', ['*' => '+261 34 00 000 00']);
+    check('un autre champ ne touche pas au premier', 'Brouillon' === $state()['content']['fr']['hero.title']);
+    check('valeur refusée : brouillon inchangé', 422 === $write('contact.email', ['*' => 'non'])[0] && !isset($state()['content']['*']['contact.email']));
+
+    $now = $state();
+    check('publier sans dire ce qu\'on a vu : refusé', 409 === call('POST', '/api/layout/publish', ['revision' => $now['revision']], $jwt['editeur'])[0]);
+    $write('hero.city', ['fr' => 'Arrivé entre-temps']);
+    check('brouillon changé depuis : publication refusée', 409 === call('POST', '/api/layout/publish', ['revision' => $now['revision'], 'stamp' => $now['stamp']], $jwt['editeur'])[0] && 'En ligne' === $live()['fr']['hero.title']);
+    check('publication', 200 === $publish());
+    check('textes et disposition en ligne ensemble', 'Brouillon' === $live()['fr']['hero.title'] && '+261 34 00 000 00' === $live()['*']['contact.phone'] && [200, $moved] === $public());
+    check('la version garde les textes', 'Brouillon' === call('GET', "/api/layout/versions/{$state()['versions'][0]['id']}", null, $jwt['editeur'])[1]['content']['fr']['hero.title']);
+
+    [$code, $old] = call('PUT', '/api/content/hero.title', ['values' => ['fr' => 'Direct']], $jwt['editeur']);
+    check('ancien enregistrement direct : refusé', 409 === $code && str_contains($old['message'], 'Rechargez la page'));
+    check('ancienne remise à zéro : refusée', 409 === call('DELETE', '/api/content/hero.title', null, $jwt['editeur'])[0] && 'Brouillon' === $live()['fr']['hero.title']);
+
+    check('remise au texte d\'origine, en brouillon', 204 === call('DELETE', '/api/layout/content/hero.title', null, $jwt['editeur'])[0] && !isset($state()['content']['fr']['hero.title']) && 'Brouillon' === $live()['fr']['hero.title']);
+    check('tous les textes d\'un coup (reprise d\'une version)', 200 === call('PUT', '/api/layout/content', ['content' => ['fr' => ['hero.title' => 'Repris']]], $jwt['editeur'])[0] && ['fr' => ['hero.title' => 'Repris']] === $state()['content']);
+    check('lot avec une valeur refusée : rien ne change', 422 === call('PUT', '/api/layout/content', ['content' => ['fr' => ['hero.title' => 'Z', 'intrus.x' => 'y']]], $jwt['editeur'])[0] && 'Repris' === $state()['content']['fr']['hero.title']);
+    $before = $state();
+    call('PUT', '/api/layout/draft', ['layout' => $page($ids), 'revision' => $before['revision'], 'features' => 3], $jwt['editeur']);
+    check('abandon du brouillon', 200 === call('POST', '/api/layout/discard', [], $jwt['editeur'])[0]);
+    $after = $state();
+    check('brouillon revenu à ce qui est en ligne', $moved === $after['layout'] && $after['content'] === $after['published']['content'] && $after['revision'] > $before['revision'] && $after['stamp'] > $before['stamp']);
+    $db->executeStatement('DELETE FROM site_content');
 
     // Un constructeur d'avant les sections libres, resté ouvert, les effacerait sans le voir
     $put($good);
