@@ -86,6 +86,12 @@ try {
     call('PUT', '/api/content/page.privacy', ['values' => ['fr' => '<p></p><p> </p>']], $jwt['editeur']);
     check('page sans texte : retirée', !isset($content()['fr']['page.privacy']));
 
+    // La production (PHP 8.2) analyse le HTML autrement que PHP 8.4
+    foreach (['du serveur' => null, 'de PHP 8.2' => new \Symfony\Component\HtmlSanitizer\Parser\MastermindsParser()] as $which => $parser) {
+        $out = \App\Content\PageSanitizer::clean('<ol start="3"><li><p>Trois</p></li></ol><p onclick="x()">ok<script>alert(1)</script></p>', $parser);
+        check("analyseur $which : numérotation gardée, script retiré", '<ol start="3"><li><p>Trois</p></li></ol><p>ok</p>' === $out);
+    }
+
     $refused = [
         'clé inconnue' => ['booking.title', ['fr' => 'x']],
         'langue inconnue' => ['hero.title', ['de' => 'x']],
