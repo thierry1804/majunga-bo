@@ -43,6 +43,14 @@ class ImageController extends AbstractController
             );
         }
 
+        // PHP a pu rejeter le fichier avant nous (limite d'envoi du serveur, envoi interrompu)
+        if (!$file->isValid()) {
+            return new JsonResponse(
+                ['message' => 'Photo trop lourde ou envoi interrompu. Réessayez avec une photo plus légère.'],
+                Response::HTTP_BAD_REQUEST
+            );
+        }
+
         // Vérifier que c'est bien une image
         $allowedMimeTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp'];
         $mimeType = $file->getMimeType();

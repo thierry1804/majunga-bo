@@ -7,7 +7,7 @@ final class ContentKeys
 {
     public const LOCALES = ['fr', 'en', 'it'];
     /** Sans langue : une seule valeur, rangée sous « * ». */
-    private const SHARED = ['about.year', 'contact.phone', 'contact.email', 'contact.whatsapp', 'contact.address'];
+    private const SHARED = ['about.year', 'contact.phone', 'contact.email', 'contact.whatsapp', 'contact.address', 'photo.hero', 'photo.aboutMain', 'photo.aboutSecondary'];
     private const TRANSLATED = [
         'hero.title', 'hero.city', 'hero.subtitle', 'hero.discoverTours', 'hero.bookShuttle',
         'about.sectionTitle', 'about.intro', 'about.distinction', 'about.since',
@@ -37,6 +37,8 @@ final class ContentKeys
             'contact.email' === $key && !filter_var($value, FILTER_VALIDATE_EMAIL) => 'Adresse e-mail invalide.',
             'contact.phone' === $key && !preg_match('/^\+?[\d ().-]{6,25}$/', $value) => 'Numéro de téléphone invalide.',
             'contact.whatsapp' === $key && !preg_match('/^\+?[1-9][\d ]{7,19}$/', $value) => 'Numéro WhatsApp invalide : indicatif du pays puis le numéro.',
+            // Un nom de fichier déjà téléversé, jamais une adresse ni un chemin
+            str_starts_with($key, 'photo.') && !preg_match('/^[A-Za-z0-9_-]+\.webp$/', $value) => 'Photo non reconnue.',
             default => null,
         };
     }
