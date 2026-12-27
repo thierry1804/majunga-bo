@@ -3,6 +3,7 @@
 namespace App\Controller;
 
 use App\Content\ContentKeys;
+use App\Content\PageSanitizer;
 use App\Entity\SiteContent;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -52,6 +53,9 @@ class ContentController extends AbstractController
             $value = trim((string) $value);
             if ('' !== $value && $error = ContentKeys::check($key, (string) $locale, $value)) {
                 return $this->refuse($error);
+            }
+            if ('' !== $value && ContentKeys::isPage($key)) {
+                $value = PageSanitizer::clean($value);
             }
             $changes[$locale] = '' === $value ? null : $value;
         }
