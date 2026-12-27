@@ -1,4 +1,7 @@
 security:
+    # Un admin a aussi tous les droits d'un éditeur
+    role_hierarchy:
+        ROLE_ADMIN: ROLE_EDITOR
     # https://symfony.com/doc/current/security.html#registering-the-user-hashing-passwords
     password_hashers:
         Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: 'auto'

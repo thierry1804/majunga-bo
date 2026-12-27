@@ -29,7 +29,7 @@ use Symfony\Component\Validator\Constraints as Assert;
         new Post(
             denormalizationContext: ['groups' => ['tour:write']],
             normalizationContext: ['groups' => ['tour:read']],
-            security: "is_granted('ROLE_ADMIN')",
+            security: "is_granted('ROLE_EDITOR')",
             processor: TourImageProcessor::class
         ),
         new Get(
@@ -39,17 +39,17 @@ use Symfony\Component\Validator\Constraints as Assert;
         new Put(
             denormalizationContext: ['groups' => ['tour:write']],
             normalizationContext: ['groups' => ['tour:read']],
-            security: "is_granted('ROLE_ADMIN')",
+            security: "is_granted('ROLE_EDITOR')",
             processor: TourImageProcessor::class
         ),
         new Patch(
             denormalizationContext: ['groups' => ['tour:write']],
             normalizationContext: ['groups' => ['tour:read']],
-            security: "is_granted('ROLE_ADMIN')",
+            security: "is_granted('ROLE_EDITOR')",
             processor: TourImageProcessor::class
         ),
         new Delete(
-            security: "is_granted('ROLE_ADMIN')"
+            security: "is_granted('ROLE_EDITOR')"
         ),
     ],
     normalizationContext: ['groups' => ['tour:read']],
