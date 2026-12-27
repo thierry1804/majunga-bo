@@ -20,6 +20,7 @@ final class BrandedEmailRenderer
     public function __construct(
         private Environment $twig,
         private SiteSettingsHelper $siteSettings,
+        private BrandContacts $contacts,
         #[Autowire('%env(FRONTEND_URL)%')]
         private string $frontendUrl
     ) {
@@ -67,12 +68,7 @@ final class BrandedEmailRenderer
         return [
             'siteUrl' => $this->siteUrl(),
             'adminUrl' => $this->siteUrl() . '/admin/bookings',
-            'whatsappUrl' => 'https://wa.me/261326478291',
-            'phone' => '+261 32 64 782 91',
-            'phoneLink' => '+261326478291',
-            'email' => 'info@madabooking.mg',
-            'address' => 'Boulevard Joffre, Mahajanga 401, Madagascar',
-        ];
+        ] + $this->contacts->all();
     }
 
     /** @return array<string, mixed> */

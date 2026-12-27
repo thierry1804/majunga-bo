@@ -36,7 +36,7 @@ final class ContentKeys
         return match (true) {
             'contact.email' === $key && !filter_var($value, FILTER_VALIDATE_EMAIL) => 'Adresse e-mail invalide.',
             'contact.phone' === $key && !preg_match('/^\+?[\d ().-]{6,25}$/', $value) => 'Numéro de téléphone invalide.',
-            'contact.whatsapp' === $key && !preg_match('/^\+?[\d ]{8,20}$/', $value) => 'Numéro WhatsApp invalide : indicatif du pays puis le numéro.',
+            'contact.whatsapp' === $key && !preg_match('/^\+?[1-9][\d ]{7,19}$/', $value) => 'Numéro WhatsApp invalide : indicatif du pays puis le numéro.',
             default => null,
         };
     }

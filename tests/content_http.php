@@ -56,8 +56,11 @@ try {
     }
     check('relu par le public', 'Venez voir' === ($content()['fr']['hero.title'] ?? null) && 'Come and see' === ($content()['en']['hero.title'] ?? null));
 
-    call('PUT', '/api/content/hero.title', ['values' => ['fr' => 'Bienvenue', 'en' => '  ']], $jwt['editeur']);
-    check('une langue vide ou absente revient au texte d\'origine', 'Bienvenue' === $content()['fr']['hero.title'] && !isset($content()['en']['hero.title']));
+    call('PUT', '/api/content/hero.title', ['values' => ['fr' => 'Bienvenue']], $jwt['editeur']);
+    check('une langue non envoyée est gardée', 'Bienvenue' === $content()['fr']['hero.title'] && 'Come and see' === ($content()['en']['hero.title'] ?? null));
+    [, $saved] = call('PUT', '/api/content/hero.title', ['values' => ['en' => null]], $jwt['editeur']);
+    check('une langue à null revient au texte d\'origine', !isset($content()['en']['hero.title']) && 'Bienvenue' === $content()['fr']['hero.title']);
+    check('la réponse donne tout ce qui reste', ['fr' => 'Bienvenue'] === ($saved['values'] ?? null));
 
     check('coordonnée sans langue', 200 === call('PUT', '/api/content/contact.phone', ['values' => ['*' => '+261 34 00 000 00']], $jwt['editeur'])[0]);
     check('relue', '+261 34 00 000 00' === ($content()['*']['contact.phone'] ?? null));
@@ -71,6 +74,7 @@ try {
         'e-mail invalide' => ['contact.email', ['*' => 'pas une adresse']],
         'téléphone invalide' => ['contact.phone', ['*' => 'appelez-moi']],
         'WhatsApp invalide' => ['contact.whatsapp', ['*' => '12']],
+        'WhatsApp sans indicatif' => ['contact.whatsapp', ['*' => '032 64 782 91']],
         'valeur non textuelle' => ['hero.title', ['fr' => ['x']]],
     ];
     foreach ($refused as $label => [$name, $values]) {
@@ -78,6 +82,12 @@ try {
     }
     check('corps inattendu refusé', 422 === call('PUT', '/api/content/hero.title', ['n' => 1], $jwt['editeur'])[0]);
     check('un refus ne change rien', 'Bienvenue' === $content()['fr']['hero.title']);
+
+    call('PUT', '/api/content/contact.phone', ['values' => ['*' => '+261 34 99 888 77']], $jwt['editeur']);
+    $brand = (new \App\Service\BrandContacts($kernel->getContainer()->get('doctrine')->getManager()))->all();
+    check('les e-mails reprennent le numéro personnalisé', '+261 34 99 888 77' === $brand['phone'] && '+261349988877' === $brand['phoneLink']);
+    check('et gardent le reste d\'origine', 'info@madabooking.mg' === $brand['email'] && 'https://wa.me/261326478291' === $brand['whatsappUrl']);
+    $db->executeStatement('DELETE FROM site_content');
 
     check('retour au texte d\'origine', 204 === call('DELETE', '/api/content/hero.title', null, $jwt['editeur'])[0] && !isset($content()['fr']['hero.title']));
 } finally {

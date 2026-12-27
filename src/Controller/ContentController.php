@@ -31,7 +31,10 @@ class ContentController extends AbstractController
         return new JsonResponse((object) $content);
     }
 
-    /** Remplace tout ce qui est personnalisé pour cette clé : une langue absente revient à l'origine. */
+    /**
+     * Ne touche qu'aux langues envoyées, pour ne pas effacer la saisie d'un collègue.
+     * Une valeur null ou vide remet le texte d'origine.
+     */
     #[IsGranted('ROLE_EDITOR')]
     #[Route('/content/{key}', name: 'save', methods: ['PUT'])]
     public function save(string $key, Request $request): JsonResponse
@@ -41,50 +44,59 @@ class ContentController extends AbstractController
             return $this->refuse('Contenu non reconnu.');
         }
 
-        $kept = [];
+        $changes = [];
         foreach ($values as $locale => $value) {
-            if (!\is_string($value)) {
+            if (null !== $value && !\is_string($value)) {
                 return $this->refuse('Valeur invalide.');
             }
-            $value = trim($value);
-            if ('' === $value) {
-                continue;
-            }
-            if ($error = ContentKeys::check($key, (string) $locale, $value)) {
+            $value = trim((string) $value);
+            if ('' !== $value && $error = ContentKeys::check($key, (string) $locale, $value)) {
                 return $this->refuse($error);
             }
-            $kept[$locale] = $value;
+            $changes[$locale] = '' === $value ? null : $value;
         }
 
-        $this->replace($key, $kept);
-
-        return new JsonResponse(['key' => $key, 'values' => (object) $kept]);
+        return new JsonResponse(['key' => $key, 'values' => (object) $this->apply($key, $changes)]);
     }
 
     #[IsGranted('ROLE_EDITOR')]
     #[Route('/content/{key}', name: 'reset', methods: ['DELETE'])]
     public function reset(string $key): Response
     {
-        $this->replace($key, []);
+        foreach ($this->entityManager->getRepository(SiteContent::class)->findBy(['key' => $key]) as $row) {
+            $this->entityManager->remove($row);
+        }
+        $this->entityManager->flush();
 
         return new Response(status: Response::HTTP_NO_CONTENT);
     }
 
-    /** @param array<string, string> $values par langue */
-    private function replace(string $key, array $values): void
+    /**
+     * @param array<string, ?string> $changes par langue
+     *
+     * @return array<string, string> ce qui reste personnalisé pour cette clé
+     */
+    private function apply(string $key, array $changes): array
     {
+        $kept = [];
         foreach ($this->entityManager->getRepository(SiteContent::class)->findBy(['key' => $key]) as $row) {
-            if (isset($values[$row->getLocale()])) {
-                $row->setValue($values[$row->getLocale()]);
-                unset($values[$row->getLocale()]);
-            } else {
+            $locale = $row->getLocale();
+            if (!\array_key_exists($locale, $changes)) {
+                $kept[$locale] = $row->getValue();
+            } elseif (null === $changes[$locale]) {
                 $this->entityManager->remove($row);
+            } else {
+                $row->setValue($kept[$locale] = $changes[$locale]);
             }
+            unset($changes[$locale]);
         }
-        foreach ($values as $locale => $value) {
+        foreach (array_filter($changes, 'is_string') as $locale => $value) {
             $this->entityManager->persist(new SiteContent($key, $locale, $value));
+            $kept[$locale] = $value;
         }
         $this->entityManager->flush();
+
+        return $kept;
     }
 
     private function refuse(string $message): JsonResponse
