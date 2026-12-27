@@ -90,6 +90,60 @@ try {
     check('20 versions gardées, la plus récente d\'abord', 20 === \count($versions) && $versions[0]['id'] > $versions[19]['id'] && 'editeur@layout.test' === $versions[0]['author']);
     check('une version se relit', $page($ids) === call('GET', "/api/layout/versions/{$versions[0]['id']}", null, $jwt['editeur'])[1]['layout']);
     check('version inconnue', 404 === call('GET', '/api/layout/versions/999999', null, $jwt['editeur'])[0]);
+
+    // Sections libres
+    $db->executeStatement('DELETE FROM page_layout');
+    $el = fn (string $n, string $type, array $more = []) => ['id' => 'e'.str_pad($n, 8, '0', \STR_PAD_LEFT), 'type' => $type] + $more;
+    $free = fn (array $columns, string $id = 's00000001') => ['id' => $id, 'type' => 'free', 'hidden' => false, 'columns' => $columns];
+    $with = function (array ...$extra) use ($page, $ids) {
+        $layout = $page($ids);
+        array_push($layout['sections'], ...$extra);
+
+        return $layout;
+    };
+    $put = function (array $layout) use (&$jwt) {
+        $revision = call('GET', '/api/layout', null, $jwt['editeur'])[1]['revision'];
+        $code = call('PUT', '/api/layout/draft', ['layout' => $layout, 'revision' => $revision], $jwt['editeur'])[0];
+
+        return [$code, call('GET', '/api/layout', null, $jwt['editeur'])[1]['layout']];
+    };
+    $good = $with($free([
+        [$el('1', 'title', ['size' => 'large', 'text' => ['fr' => 'Bonjour', 'en' => 'Hello']]), $el('2', 'text', ['html' => ['fr' => '<p>Un <strong>texte</strong></p>']])],
+        [$el('3', 'image', ['file' => 'plage-abc123.webp', 'alt' => ['fr' => 'La plage']]), $el('4', 'button', ['label' => ['fr' => 'Réserver'], 'link' => '#booking']), $el('5', 'spacer', ['size' => 'm']), $el('6', 'divider')],
+    ]));
+    check('section libre enregistrée telle quelle', [200, $good] === $put($good));
+    $empty = $with($free([[$el('1', 'image', ['file' => '', 'alt' => []]), $el('2', 'button', ['label' => [], 'link' => ''])]]));
+    check('éléments pas encore remplis acceptés', 200 === $put($empty)[0]);
+
+    [$code, $kept] = $put($with($free([[$el('1', 'text', ['html' => ['fr' => '<p onclick="x()">a<script>alert(1)</script></p><img src=x onerror=y>', 'xx' => 'autre']])]])));
+    $html = $kept['sections'][6]['columns'][0][0]['html'] ?? null;
+    check('texte nettoyé', 200 === $code && ['fr' => '<p>a</p>'] === $html);
+
+    $button = fn (string $link) => $with($free([[$el('1', 'button', ['label' => ['fr' => 'x'], 'link' => $link])]]));
+    foreach (['https://exemple.mg/a', 'mailto:a@b.mg', 'tel:+261340000000', '#tours'] as $link) {
+        check("lien accepté : $link", 200 === $put($button($link))[0]);
+    }
+    $bad = [
+        'lien javascript' => $button('javascript:alert(1)'),
+        'lien data' => $button('data:text/html,x'),
+        'ancre inconnue' => $button('#admin'),
+        'lien avec espace' => $button('https://a.mg/ x'),
+        'type inconnu' => $with($free([[$el('1', 'video')]])),
+        'image hors dossier' => $with($free([[$el('1', 'image', ['file' => '../.env', 'alt' => []])]])),
+        'image distante' => $with($free([[$el('1', 'image', ['file' => 'https://ailleurs/x.webp', 'alt' => []])]])),
+        'texte non texte' => $with($free([[$el('1', 'title', ['size' => 'large', 'text' => ['fr' => ['a']]])]])),
+        'titre trop long' => $with($free([[$el('1', 'title', ['size' => 'large', 'text' => ['fr' => str_repeat('a', 201)]])]])),
+        'cinq colonnes' => $with($free([[], [], [], [], []])),
+        'aucune colonne' => $with($free([])),
+        'identifiant en double' => $with($free([[$el('1', 'divider'), $el('1', 'divider')]])),
+        'identifiant libre' => $with($free([[]], 'intrus')),
+        'bloc existant devenu libre' => $with($free([[]], 'hero')),
+        'trop de sections' => $with(...array_map(fn ($i) => $free([[]], \sprintf('s%08d', $i)), range(1, 21))),
+        'trop d\'éléments' => $with($free([array_map(fn ($i) => $el((string) $i, 'divider'), range(1, 21))])),
+    ];
+    foreach ($bad as $label => $layout) {
+        check("refusé : $label", 422 === $put($layout)[0]);
+    }
 } finally {
     $db->rollBack();
     $cache->delete('google_jwks');
