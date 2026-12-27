@@ -8,14 +8,8 @@ final class ContentKeys
     public const LOCALES = ['fr', 'en', 'it'];
     /** Sans langue : une seule valeur, rangée sous « * ». */
     private const SHARED = ['about.year', 'contact.phone', 'contact.email', 'contact.whatsapp', 'contact.address', 'photo.hero', 'photo.aboutMain', 'photo.aboutSecondary'];
-    private const TRANSLATED = [
-        'hero.title', 'hero.city', 'hero.subtitle', 'hero.discoverTours', 'hero.bookShuttle',
-        'about.sectionTitle', 'about.intro', 'about.distinction', 'about.since',
-        'about.mission.title', 'about.mission.description', 'about.experience.title', 'about.experience.description',
-        'trust.since2015', 'trust.since2015Detail', 'trust.localGuides', 'trust.localGuidesDetail',
-        'trust.reliableShuttle', 'trust.reliableShuttleDetail', 'trust.languages', 'trust.languagesDetail',
-        'footer.tagline', 'footer.ctaTitle', 'footer.ctaDescription', 'footer.ctaButton',
-    ];
+    /** Rubriques des fichiers de traduction du site : tout leur texte est modifiable. */
+    private const NAMESPACES = 'about|booking|flights|footer|hero|language|legal|maintenance|navigation|shuttle|tours|trust|weather|welcome';
 
     /** Pages légales : du HTML, nettoyé avant enregistrement. */
     private const PAGES = ['page.terms', 'page.privacy'];
@@ -25,9 +19,14 @@ final class ContentKeys
         return \in_array($key, self::PAGES, true);
     }
 
+    private static function isText(string $key): bool
+    {
+        return \strlen($key) <= 100 && 1 === preg_match('/^(?:'.self::NAMESPACES.')(?:\.[A-Za-z0-9_]+)+$/', $key);
+    }
+
     public static function exists(string $key): bool
     {
-        return \in_array($key, self::SHARED, true) || \in_array($key, self::TRANSLATED, true) || self::isPage($key);
+        return \in_array($key, self::SHARED, true) || self::isPage($key) || self::isText($key);
     }
 
     /** Message d'erreur, ou null si la valeur est acceptable. */
