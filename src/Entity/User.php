@@ -38,6 +38,8 @@ use Symfony\Component\Validator\Constraints as Assert;
             security: "is_granted('ROLE_USER')"
         ),
         new Put(
+            // Met à jour l'utilisateur existant au lieu d'en construire un neuf (sinon l'e-mail passe pour un doublon)
+            extraProperties: ['standard_put' => false],
             denormalizationContext: ['groups' => ['user:write']],
             normalizationContext: ['groups' => ['user:read']],
             security: "is_granted('ROLE_ADMIN')",
