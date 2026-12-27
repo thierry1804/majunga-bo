@@ -23,6 +23,12 @@ final class UserPasswordHasher implements ProcessorInterface
             return $this->processor->process($data, $operation, $uriVariables, $context);
         }
 
+        // Mot de passe non modifié : la valeur est déjà hachée, la hacher à nouveau bloquerait la connexion
+        $original = $this->entityManager->getUnitOfWork()->getOriginalEntityData($data);
+        if (($original['password'] ?? null) === $data->getPassword()) {
+            return $this->processor->process($data, $operation, $uriVariables, $context);
+        }
+
         $hashedPassword = $this->passwordHasher->hashPassword($data, $data->getPassword());
         $data->setPassword($hashedPassword);
 
