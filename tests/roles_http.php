@@ -75,6 +75,18 @@ try {
         check("$who supprime une réservation", 204 === call('DELETE', $item, null, $jwt[$who])[0]);
     }
 
+    // Images : envoi et suppression pour les éditeurs et les admins. Aucun fichier n'est touché.
+    $image = '/api/images/essai-absent.webp';
+    check('membre refusé : envoi d\'image', 403 === call('POST', '/api/images/upload', null, $jwt['membre'])[0]);
+    check('membre refusé : suppression d\'image', 403 === call('DELETE', $image, null, $jwt['membre'])[0]);
+    foreach (['editeur', 'admin'] as $who) {
+        check("$who peut envoyer une image", 400 === call('POST', '/api/images/upload', null, $jwt[$who])[0]);
+        check("$who peut supprimer une image", 404 === call('DELETE', $image, null, $jwt[$who])[0]);
+    }
+    check('anonyme refusé : envoi', 401 === call('POST', '/api/images/upload')[0]);
+    check('anonyme refusé : suppression', 401 === call('DELETE', $image)[0]);
+    check('lecture des images toujours publique', 404 === call('GET', $image)[0]);
+
     // Utilisateurs et paramètres : admin seulement
     $setting = ['key' => 'essai_roles', 'value' => '1', 'valueType' => 'string', 'category' => 'general', 'isPublic' => false];
     [$status, $created] = call('POST', '/api/site_settings', $setting, $jwt['admin']);

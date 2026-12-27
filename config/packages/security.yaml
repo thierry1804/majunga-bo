@@ -20,9 +20,9 @@ security:
             security: false
         images:
             # Allow public access to images (GET requests will be handled by PublicImageController)
-            # DELETE requests will be handled by ImageController which requires authentication
-            # Exclude /upload endpoint which requires authentication
+            # Envoi et suppression passent par le firewall 'api' (jeton et rôle vérifiés)
             pattern: ^/api/images/[^/]+\.(webp|jpg|jpeg|png|gif|bmp)$
+            methods: [GET, HEAD]
             stateless: true
             security: false
         login:
