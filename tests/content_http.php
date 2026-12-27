@@ -71,6 +71,27 @@ try {
     $upload = $kernel->handle(Request::create('/api/images/upload', 'POST', [], [], ['image' => $tooBig], ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => "Bearer {$jwt['editeur']}"]));
     check('photo que PHP rejette : message clair', 400 === $upload->getStatusCode() && str_contains((string) $upload->getContent(), 'lourde'));
 
+    $dirty = '<h2>Annulation</h2><p onclick="vol()">Gratuite <strong>48 h</strong> avant.<script>alert(1)</script></p>'
+        .'<p><a href="javascript:alert(1)">piège</a> <a href="https://madabooking.mg">site</a> <a href="mailto:info@madabooking.mg">écrire</a></p><ul><li>Un</li></ul><img src=x onerror=alert(1)><iframe src="https://x.test"></iframe>';
+    [$code, $page] = call('PUT', '/api/content/page.terms', ['values' => ['fr' => $dirty]], $jwt['editeur']);
+    $html = $content()['fr']['page.terms'] ?? '';
+    check('page légale enregistrée', 200 === $code && str_contains($html, '<h2>Annulation</h2>') && str_contains($html, '<strong>48 h</strong>') && str_contains($html, '<li>Un</li>'));
+    check('rien d\'exécutable ne passe', !preg_match('/script|onclick|onerror|javascript:|<iframe|<img|alert/i', $html));
+    check('les liens sûrs restent, ouverts à part', str_contains($html, 'href="https://madabooking.mg"') && str_contains($html, 'href="mailto:info') && str_contains($html, 'rel="noopener noreferrer"'));
+    check('la réponse est le texte nettoyé', $html === ($page['values']['fr'] ?? null));
+    $long = '<p>'.str_repeat('a', 30000).'</p>';
+    call('PUT', '/api/content/page.privacy', ['values' => ['fr' => $long]], $jwt['editeur']);
+    check('un long texte n\'est pas tronqué', $long === ($content()['fr']['page.privacy'] ?? null));
+    check('page démesurée refusée', 422 === call('PUT', '/api/content/page.terms', ['values' => ['fr' => '<p>'.str_repeat('a', 61000).'</p>']], $jwt['editeur'])[0]);
+    call('PUT', '/api/content/page.privacy', ['values' => ['fr' => '<p></p><p> </p>']], $jwt['editeur']);
+    check('page sans texte : retirée', !isset($content()['fr']['page.privacy']));
+
+    // La production (PHP 8.2) analyse le HTML autrement que PHP 8.4
+    foreach (['du serveur' => null, 'de PHP 8.2' => new \Symfony\Component\HtmlSanitizer\Parser\MastermindsParser()] as $which => $parser) {
+        $out = \App\Content\PageSanitizer::clean('<ol start="3"><li><p>Trois</p></li></ol><p onclick="x()">ok<script>alert(1)</script></p>', $parser);
+        check("analyseur $which : numérotation gardée, script retiré", '<ol start="3"><li><p>Trois</p></li></ol><p>ok</p>' === $out);
+    }
+
     $refused = [
         'clé inconnue' => ['booking.title', ['fr' => 'x']],
         'langue inconnue' => ['hero.title', ['de' => 'x']],

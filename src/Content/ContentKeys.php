@@ -17,9 +17,17 @@ final class ContentKeys
         'footer.tagline', 'footer.ctaTitle', 'footer.ctaDescription', 'footer.ctaButton',
     ];
 
+    /** Pages légales : du HTML, nettoyé avant enregistrement. */
+    private const PAGES = ['page.terms', 'page.privacy'];
+
+    public static function isPage(string $key): bool
+    {
+        return \in_array($key, self::PAGES, true);
+    }
+
     public static function exists(string $key): bool
     {
-        return \in_array($key, self::SHARED, true) || \in_array($key, self::TRANSLATED, true);
+        return \in_array($key, self::SHARED, true) || \in_array($key, self::TRANSLATED, true) || self::isPage($key);
     }
 
     /** Message d'erreur, ou null si la valeur est acceptable. */
@@ -29,7 +37,7 @@ final class ContentKeys
         if ($shared ? '*' !== $locale : !\in_array($locale, self::LOCALES, true)) {
             return 'Langue non reconnue pour ce champ.';
         }
-        if (mb_strlen($value) > ($shared ? 200 : 2000)) {
+        if (mb_strlen($value) > match (true) { $shared => 200, self::isPage($key) => 60000, default => 2000 }) {
             return 'Texte trop long.';
         }
 
