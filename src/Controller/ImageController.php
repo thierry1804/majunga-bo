@@ -2,10 +2,6 @@
 
 namespace App\Controller;
 
-use App\Entity\User;
-use Doctrine\ORM\EntityManagerInterface;
-use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
-use Lexik\Bundle\JWTAuthenticationBundle\TokenExtractor\AuthorizationHeaderTokenExtractor;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\File\Exception\FileException;
@@ -13,6 +9,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Security\Http\Attribute\IsGranted;
 use Symfony\Component\String\Slugger\SluggerInterface;
 
 #[Route('/api/images', name: 'api_images_')]
@@ -23,9 +20,7 @@ class ImageController extends AbstractController
     public function __construct(
         private SluggerInterface $slugger,
         #[Autowire('%kernel.project_dir%')]
-        private string $projectDir,
-        private EntityManagerInterface $entityManager,
-        private JWTTokenManagerInterface $jwtManager
+        private string $projectDir
     ) {
         $this->imagesDirectory = $this->projectDir . '/public/images';
         
@@ -35,44 +30,10 @@ class ImageController extends AbstractController
         }
     }
 
+    #[IsGranted('ROLE_EDITOR')]
     #[Route('/upload', name: 'upload', methods: ['POST'])]
     public function upload(Request $request): JsonResponse
     {
-        // Debug: Vérifier les headers reçus
-        $authHeader = $request->headers->get('Authorization');
-        
-        // Vérifier que l'utilisateur est authentifié
-        // Le firewall JWT devrait déjà avoir vérifié, mais on double-vérifie pour un message d'erreur plus clair
-        $user = $this->getUser();
-        if (!$user) {
-            // Si pas de header Authorization, donner un message plus clair
-            if (!$authHeader) {
-                return new JsonResponse(
-                    [
-                        'message' => 'Authentification requise',
-                        'error' => 'Header Authorization manquant. Assurez-vous d\'envoyer: Authorization: Bearer <token>',
-                        'debug' => [
-                            'headers_received' => $request->headers->all(),
-                            'content_type' => $request->headers->get('Content-Type')
-                        ]
-                    ],
-                    Response::HTTP_UNAUTHORIZED
-                );
-            }
-            
-            return new JsonResponse(
-                [
-                    'message' => 'Authentification requise',
-                    'error' => 'Token JWT invalide ou expiré. Vérifiez que votre token est valide.',
-                    'debug' => [
-                        'auth_header_present' => !empty($authHeader),
-                        'auth_header_preview' => $authHeader ? substr($authHeader, 0, 20) . '...' : null
-                    ]
-                ],
-                Response::HTTP_UNAUTHORIZED
-            );
-        }
-
         $file = $request->files->get('image');
 
         if (!$file) {
@@ -158,76 +119,10 @@ class ImageController extends AbstractController
         }
     }
 
+    #[IsGranted('ROLE_EDITOR')]
     #[Route('/{filename}', name: 'delete', methods: ['DELETE'])]
-    public function delete(string $filename, Request $request): JsonResponse
+    public function delete(string $filename): JsonResponse
     {
-        // Vérifier que l'utilisateur est authentifié
-        // Comme le firewall 'images' désactive la sécurité, on doit valider manuellement le token JWT
-        $user = $this->getUser();
-        
-        // Si getUser() retourne null (à cause du firewall images), essayer de valider le token manuellement
-        if (!$user) {
-            $extractor = new AuthorizationHeaderTokenExtractor('Bearer', 'Authorization');
-            $token = $extractor->extract($request);
-            
-            if (!$token) {
-                return new JsonResponse(
-                    [
-                        'message' => 'Authentification requise',
-                        'error' => 'Token JWT manquant. Assurez-vous d\'envoyer le header Authorization: Bearer <token>'
-                    ],
-                    Response::HTTP_UNAUTHORIZED
-                );
-            }
-            
-            try {
-                // Décoder le token JWT
-                $payload = $this->jwtManager->parse($token);
-                
-                if (!$payload || !isset($payload['username'])) {
-                    return new JsonResponse(
-                        [
-                            'message' => 'Authentification requise',
-                            'error' => 'Token JWT invalide'
-                        ],
-                        Response::HTTP_UNAUTHORIZED
-                    );
-                }
-                
-                // Récupérer l'utilisateur depuis la base de données
-                $user = $this->entityManager->getRepository(User::class)
-                    ->findOneBy(['email' => $payload['username']]);
-                
-                if (!$user) {
-                    return new JsonResponse(
-                        [
-                            'message' => 'Authentification requise',
-                            'error' => 'Utilisateur non trouvé'
-                        ],
-                        Response::HTTP_UNAUTHORIZED
-                    );
-                }
-            } catch (\Exception $e) {
-                return new JsonResponse(
-                    [
-                        'message' => 'Authentification requise',
-                        'error' => 'Token JWT invalide ou expiré: ' . $e->getMessage()
-                    ],
-                    Response::HTTP_UNAUTHORIZED
-                );
-            }
-        }
-        
-        if (!$user instanceof User) {
-            return new JsonResponse(
-                [
-                    'message' => 'Authentification requise',
-                    'error' => 'Token JWT invalide ou expiré'
-                ],
-                Response::HTTP_UNAUTHORIZED
-            );
-        }
-
         // Sécuriser le nom de fichier pour éviter les accès non autorisés
         $filename = basename($filename);
         $filePath = $this->imagesDirectory . '/' . $filename;
