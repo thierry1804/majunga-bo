@@ -12,7 +12,8 @@ final class LayoutRules
     private const MAX_COLUMNS = 4;
     private const MAX_ELEMENTS = 20;
     private const MAX_LINE = 200;
-    private const MAX_HTML = 50000;
+    /** Assez pour 50 000 caractères saisis, que le nettoyage peut allonger. */
+    private const MAX_HTML = 300000;
 
     /**
      * La mise en page réduite à ce qui est prévu, ou null si elle n'est pas acceptable :
@@ -101,13 +102,19 @@ final class LayoutRules
             case 'text':
                 $html = self::texts($element['html'] ?? null, self::MAX_HTML);
 
-                return null === $html ? null : ['html' => array_filter(array_map(PageSanitizer::clean(...), $html))];
+                if (null === $html) {
+                    return null;
+                }
+                $html = array_filter(array_map(PageSanitizer::clean(...), $html));
+
+                // Ce qui est gardé doit pouvoir être enregistré de nouveau
+                return max([0, ...array_map(mb_strlen(...), array_values($html))]) > self::MAX_HTML ? null : ['html' => $html];
             case 'image':
                 $file = $element['file'] ?? null;
                 $alt = self::texts($element['alt'] ?? null, self::MAX_LINE);
 
-                // Un nom de fichier du dossier d'images, jamais un chemin
-                return null === $alt || !\is_string($file) || !preg_match('/^([A-Za-z0-9][A-Za-z0-9_-]{0,200}\.webp)?$/D', $file)
+                // Un nom de fichier du dossier d'images, jamais un chemin : ni point ni barre oblique
+                return null === $alt || !\is_string($file) || !preg_match('/^([A-Za-z0-9_-]{1,250}\.webp)?$/D', $file)
                     ? null
                     : ['file' => $file, 'alt' => $alt];
             case 'button':
@@ -149,7 +156,7 @@ final class LayoutRules
 
     private static function isLink(mixed $link): bool
     {
-        return \is_string($link) && \strlen($link) <= 500 && (
+        return \is_string($link) && mb_strlen($link) <= 500 && (
             '' === $link
             || \in_array($link, self::ANCHORS, true)
             || 1 === preg_match('#^(https?://|mailto:|tel:)[^\s"<>]+$#Di', $link)

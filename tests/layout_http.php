@@ -103,7 +103,7 @@ try {
     };
     $put = function (array $layout) use (&$jwt) {
         $revision = call('GET', '/api/layout', null, $jwt['editeur'])[1]['revision'];
-        $code = call('PUT', '/api/layout/draft', ['layout' => $layout, 'revision' => $revision], $jwt['editeur'])[0];
+        $code = call('PUT', '/api/layout/draft', ['layout' => $layout, 'revision' => $revision, 'features' => 2], $jwt['editeur'])[0];
 
         return [$code, call('GET', '/api/layout', null, $jwt['editeur'])[1]['layout']];
     };
@@ -144,6 +144,24 @@ try {
     foreach ($bad as $label => $layout) {
         check("refusé : $label", 422 === $put($layout)[0]);
     }
+
+    // Tout nom que l'envoi d'image peut produire
+    foreach (['-6b3159cf8905d.webp', '___-6b31.webp', str_repeat('a', 230).'.webp'] as $file) {
+        check('nom d\'image accepté : '.substr($file, 0, 20), 200 === $put($with($free([[$el('1', 'image', ['file' => $file, 'alt' => []])]])))[0]);
+    }
+    check('adresse accentuée de moins de 500 caractères', 200 === $put($button('https://a.mg/'.str_repeat('é', 400)))[0]);
+    $long = fn (string $html) => $with($free([[$el('1', 'text', ['html' => ['fr' => $html]])]]));
+    [$code, $kept] = $put($long('<p>'.str_repeat("'", 49000).'</p>'));
+    check('texte que le nettoyage allonge : accepté', 200 === $code);
+    check('et réenregistrable tel quel', 200 === $put($kept)[0]);
+    check('texte démesuré refusé', 422 === $put($long('<p>'.str_repeat('a', 300001).'</p>'))[0]);
+
+    // Un constructeur d'avant les sections libres, resté ouvert, les effacerait sans le voir
+    $put($good);
+    $current = call('GET', '/api/layout', null, $jwt['editeur'])[1];
+    [$code, $answer] = call('PUT', '/api/layout/draft', ['layout' => $page($ids), 'revision' => $current['revision']], $jwt['editeur']);
+    check('ancienne version : refusée', 409 === $code && str_contains($answer['message'] ?? '', 'Rechargez la page'));
+    check('les sections libres sont toujours là', $good === call('GET', '/api/layout', null, $jwt['editeur'])[1]['layout']);
 } finally {
     $db->rollBack();
     $cache->delete('google_jwks');

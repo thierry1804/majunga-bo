@@ -17,6 +17,8 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 class LayoutController extends AbstractController
 {
     private const KEPT_VERSIONS = 20;
+    /** Ce que le constructeur sait afficher : 2 = sections libres. */
+    private const FEATURES = 2;
     private const STALE = 'Le brouillon a été modifié ailleurs. Rechargez avant de continuer.';
 
     public function __construct(private EntityManagerInterface $entityManager)
@@ -59,6 +61,11 @@ class LayoutController extends AbstractController
         $revision = $body['revision'] ?? null;
         if (!$layout || !\is_int($revision)) {
             return $this->refuse('Mise en page non reconnue.', 422);
+        }
+
+        // Un constructeur d'avant les sections libres ne les voit pas : il les effacerait
+        if (($body['features'] ?? 0) < self::FEATURES && $this->hasFreeSections($this->draft())) {
+            return $this->refuse('Le site a été mis à jour. Rechargez la page avant de continuer.', 409);
         }
 
         $connection = $this->entityManager->getConnection();
@@ -115,6 +122,11 @@ class LayoutController extends AbstractController
         return $version && $version->getPublishedAt()
             ? new JsonResponse(['layout' => $version->getLayout()])
             : $this->refuse('Version introuvable.', 404);
+    }
+
+    private function hasFreeSections(?PageLayout $draft): bool
+    {
+        return (bool) array_filter($draft?->getLayout()['sections'] ?? [], fn (array $section) => 'free' === ($section['type'] ?? null));
     }
 
     private function draft(): ?PageLayout
