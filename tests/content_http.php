@@ -65,6 +65,12 @@ try {
     check('coordonnée sans langue', 200 === call('PUT', '/api/content/contact.phone', ['values' => ['*' => '+261 34 00 000 00']], $jwt['editeur'])[0]);
     check('relue', '+261 34 00 000 00' === ($content()['*']['contact.phone'] ?? null));
 
+    check('photo enregistrée', 200 === call('PUT', '/api/content/photo.hero', ['values' => ['*' => 'IMG-2026-6a1b2c.webp']], $jwt['editeur'])[0] && 'IMG-2026-6a1b2c.webp' === ($content()['*']['photo.hero'] ?? null));
+
+    $tooBig = new \Symfony\Component\HttpFoundation\File\UploadedFile(__FILE__, 'photo.jpg', 'image/jpeg', \UPLOAD_ERR_INI_SIZE, true);
+    $upload = $kernel->handle(Request::create('/api/images/upload', 'POST', [], [], ['image' => $tooBig], ['HTTP_ACCEPT' => 'application/json', 'HTTP_AUTHORIZATION' => "Bearer {$jwt['editeur']}"]));
+    check('photo que PHP rejette : message clair', 400 === $upload->getStatusCode() && str_contains((string) $upload->getContent(), 'lourde'));
+
     $refused = [
         'clé inconnue' => ['booking.title', ['fr' => 'x']],
         'langue inconnue' => ['hero.title', ['de' => 'x']],
@@ -75,6 +81,9 @@ try {
         'téléphone invalide' => ['contact.phone', ['*' => 'appelez-moi']],
         'WhatsApp invalide' => ['contact.whatsapp', ['*' => '12']],
         'WhatsApp sans indicatif' => ['contact.whatsapp', ['*' => '032 64 782 91']],
+        'photo : adresse externe' => ['photo.hero', ['*' => 'https://ailleurs.test/x.webp']],
+        'photo : chemin' => ['photo.aboutMain', ['*' => '../secret.webp']],
+        'photo avec une langue' => ['photo.aboutSecondary', ['fr' => 'a.webp']],
         'valeur non textuelle' => ['hero.title', ['fr' => ['x']]],
     ];
     foreach ($refused as $label => [$name, $values]) {
