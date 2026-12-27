@@ -103,7 +103,7 @@ try {
     };
     $put = function (array $layout) use (&$jwt) {
         $revision = call('GET', '/api/layout', null, $jwt['editeur'])[1]['revision'];
-        $code = call('PUT', '/api/layout/draft', ['layout' => $layout, 'revision' => $revision, 'features' => 2], $jwt['editeur'])[0];
+        $code = call('PUT', '/api/layout/draft', ['layout' => $layout, 'revision' => $revision, 'features' => 3], $jwt['editeur'])[0];
 
         return [$code, call('GET', '/api/layout', null, $jwt['editeur'])[1]['layout']];
     };
@@ -155,6 +155,37 @@ try {
     check('texte que le nettoyage allonge : accepté', 200 === $code);
     check('et réenregistrable tel quel', 200 === $put($kept)[0]);
     check('texte démesuré refusé', 422 === $put($long('<p>'.str_repeat('a', 300001).'</p>'))[0]);
+
+    // Réglages de style
+    $styled = fn (string $id, array $style) => ['format' => 1, 'sections' => array_map(fn ($s) => $s + ($s['id'] === $id ? ['style' => $style] : []), $page($ids)['sections'])];
+    $looks = $styled('about', ['bg' => '#062626', 'space' => 'xl', 'hide' => 'phone']);
+    check('style d\'un bloc gardé', [200, $looks] === $put($looks));
+    check('réservation : jamais masquée sur un appareil', !isset($put($styled('booking', ['hide' => 'phone', 'bg' => '#ffffff']))[1]['sections'][5]['style']['hide']));
+    check('accueil : ni fond ni marges', !isset($put($styled('hero', ['bg' => '#ffffff', 'space' => 's']))[1]['sections'][0]['style']));
+    check('réglage inconnu retiré', ['bg' => '#ffffff'] === $put($styled('tours', ['bg' => '#ffffff', 'css' => 'x', 'color' => '#000000']))[1]['sections'][3]['style']);
+    $rich = $with(['style' => ['bg' => '#0f4444', 'color' => '#ffffff', 'image' => 'fond-1.webp', 'space' => 'none', 'hide' => 'desktop']] + $free([[
+        $el('1', 'title', ['size' => 'xl', 'text' => ['fr' => 'T'], 'style' => ['color' => '#c45c3e', 'font' => 'sans', 'align' => 'center']]),
+        $el('2', 'text', ['html' => ['fr' => '<p>a</p>'], 'style' => ['size' => 'l', 'align' => 'right']]),
+        $el('3', 'image', ['file' => '', 'alt' => [], 'style' => ['size' => 's', 'align' => 'center']]),
+        $el('4', 'button', ['label' => [], 'link' => '', 'style' => ['color' => '#ffffff', 'size' => 'l']]),
+    ]]));
+    [$code, $kept] = $put($rich);
+    check('section libre stylée gardée', 200 === $code && $kept['sections'][6] == $rich['sections'][6]);
+    foreach ([
+        'couleur libre' => ['bg' => 'red; background:url(x)'],
+        'couleur courte' => ['bg' => '#fff'],
+        'marge inconnue' => ['space' => '99px'],
+        'masquage inconnu' => ['hide' => 'tout'],
+    ] as $label => $style) {
+        check("refusé : $label", 422 === $put($styled('tours', $style))[0]);
+    }
+    check('refusé : image de fond distante', 422 === $put($with(['style' => ['image' => 'https://a/x.webp']] + $free([[]])))[0]);
+    check('refusé : police inconnue', 422 === $put($with($free([[$el('1', 'title', ['size' => 'large', 'text' => [], 'style' => ['font' => 'Comic']])]])))[0]);
+    check('refusé : style non structuré', 422 === $put($with(['style' => 'x'] + $free([[]])))[0]);
+
+    $put($looks);
+    $revision = call('GET', '/api/layout', null, $jwt['editeur'])[1]['revision'];
+    check('constructeur sans les styles : refusé', 409 === call('PUT', '/api/layout/draft', ['layout' => $page($ids), 'revision' => $revision, 'features' => 2], $jwt['editeur'])[0]);
 
     // Un constructeur d'avant les sections libres, resté ouvert, les effacerait sans le voir
     $put($good);

@@ -17,8 +17,6 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 class LayoutController extends AbstractController
 {
     private const KEPT_VERSIONS = 20;
-    /** Ce que le constructeur sait afficher : 2 = sections libres. */
-    private const FEATURES = 2;
     private const STALE = 'Le brouillon a été modifié ailleurs. Rechargez avant de continuer.';
 
     public function __construct(private EntityManagerInterface $entityManager)
@@ -63,8 +61,8 @@ class LayoutController extends AbstractController
             return $this->refuse('Mise en page non reconnue.', 422);
         }
 
-        // Un constructeur d'avant les sections libres ne les voit pas : il les effacerait
-        if (($body['features'] ?? 0) < self::FEATURES && $this->hasFreeSections($this->draft())) {
+        // Un constructeur plus ancien ne voit pas ces contenus : il les effacerait
+        if (($body['features'] ?? 0) < $this->featuresOf($this->draft())) {
             return $this->refuse('Le site a été mis à jour. Rechargez la page avant de continuer.', 409);
         }
 
@@ -124,9 +122,21 @@ class LayoutController extends AbstractController
             : $this->refuse('Version introuvable.', 404);
     }
 
-    private function hasFreeSections(?PageLayout $draft): bool
+    /** Ce qu'un constructeur doit savoir afficher : 2 = sections libres, 3 = réglages de style. */
+    private function featuresOf(?PageLayout $draft): int
     {
-        return (bool) array_filter($draft?->getLayout()['sections'] ?? [], fn (array $section) => 'free' === ($section['type'] ?? null));
+        $needed = 0;
+        foreach ($draft?->getLayout()['sections'] ?? [] as $section) {
+            $elements = array_merge(...($section['columns'] ?? [[]]));
+            if (isset($section['style']) || array_filter($elements, fn (array $e) => isset($e['style']) || 'xl' === ($e['size'] ?? null))) {
+                return 3;
+            }
+            if ('free' === ($section['type'] ?? null)) {
+                $needed = 2;
+            }
+        }
+
+        return $needed;
     }
 
     private function draft(): ?PageLayout
