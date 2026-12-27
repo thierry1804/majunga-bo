@@ -92,8 +92,14 @@ try {
         check("analyseur $which : numérotation gardée, script retiré", '<ol start="3"><li><p>Trois</p></li></ol><p>ok</p>' === $out);
     }
 
+    foreach (['shuttle.importantInfo.items.0', 'booking.form.seatsLeft_one', 'flights.title', 'booking.form.errors.disabled'] as $any) {
+        check("tout texte du site : $any", 200 === call('PUT', "/api/content/$any", ['values' => ['fr' => 'x']], $jwt['editeur'])[0]);
+    }
+
     $refused = [
-        'clé inconnue' => ['booking.title', ['fr' => 'x']],
+        'rubrique inconnue' => ['intrus.title', ['fr' => 'x']],
+        'rubrique seule' => ['booking', ['fr' => 'x']],
+        'clé trop longue' => ['booking.'.str_repeat('a', 100), ['fr' => 'x']],
         'langue inconnue' => ['hero.title', ['de' => 'x']],
         'coordonnée avec une langue' => ['contact.phone', ['fr' => '034']],
         'texte sans langue' => ['hero.title', ['*' => 'x']],
