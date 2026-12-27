@@ -11,6 +11,8 @@ parameters:
     env(CORS_ALLOW_ORIGIN): '*'
     # Adresse publique du site : liens des e-mails (réinitialisation du mot de passe, back-office)
     env(FRONTEND_URL): 'https://madabooking.mg'
+    # Identifiant client OAuth « Application Web » (public), le même côté front
+    env(GOOGLE_CLIENT_ID): '881868743693-hneo6jua6esf84e47hh8d9b14t4eqabk.apps.googleusercontent.com'
     cors_allow_origin: '%env(CORS_ALLOW_ORIGIN)%'
 services:
     # default configuration for services in *this* file

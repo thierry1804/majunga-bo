@@ -9,20 +9,14 @@ use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Routing\Attribute\Route;
-use Symfony\Component\Serializer\SerializerInterface;
-use Symfony\Component\Validator\Validator\ValidatorInterface;
 
 #[Route('/api', name: 'api_')]
 class AuthController extends AbstractController
 {
     public function __construct(
         private EntityManagerInterface $entityManager,
-        private UserPasswordHasherInterface $passwordHasher,
-        private JWTTokenManagerInterface $jwtManager,
-        private SerializerInterface $serializer,
-        private ValidatorInterface $validator
+        private JWTTokenManagerInterface $jwtManager
     ) {
     }
 
@@ -32,66 +26,6 @@ class AuthController extends AbstractController
         // Cette route est gérée par le firewall json_login
         // Elle ne devrait jamais être appelée directement
         return new JsonResponse(['message' => 'Login endpoint'], Response::HTTP_OK);
-    }
-
-    #[Route('/register', name: 'register', methods: ['POST'])]
-    public function register(Request $request): JsonResponse
-    {
-        $data = json_decode($request->getContent(), true);
-
-        if (!isset($data['email']) || !isset($data['password'])) {
-            return new JsonResponse(
-                ['message' => 'Email and password are required'],
-                Response::HTTP_BAD_REQUEST
-            );
-        }
-
-        // Vérifier si l'utilisateur existe déjà
-        $existingUser = $this->entityManager->getRepository(User::class)
-            ->findOneBy(['email' => $data['email']]);
-
-        if ($existingUser) {
-            return new JsonResponse(
-                ['message' => 'User already exists'],
-                Response::HTTP_CONFLICT
-            );
-        }
-
-        // Créer un nouvel utilisateur (ROLE_USER uniquement, pas de rôle custom via register public)
-        $user = new User();
-        $user->setEmail($data['email']);
-        $hashedPassword = $this->passwordHasher->hashPassword($user, $data['password']);
-        $user->setPassword($hashedPassword);
-        $user->setRoles([]);
-
-        // Valider l'entité
-        $errors = $this->validator->validate($user);
-        if (count($errors) > 0) {
-            $errorMessages = [];
-            foreach ($errors as $error) {
-                $errorMessages[] = $error->getMessage();
-            }
-            return new JsonResponse(
-                ['message' => 'Validation failed', 'errors' => $errorMessages],
-                Response::HTTP_BAD_REQUEST
-            );
-        }
-
-        $this->entityManager->persist($user);
-        $this->entityManager->flush();
-
-        // Générer le token JWT
-        $token = $this->jwtManager->create($user);
-
-        return new JsonResponse([
-            'message' => 'User registered successfully',
-            'token' => $token,
-            'user' => [
-                'id' => $user->getId(),
-                'email' => $user->getEmail(),
-                'roles' => $user->getRoles(),
-            ],
-        ], Response::HTTP_CREATED);
     }
 
     #[Route('/me', name: 'me', methods: ['GET'])]
