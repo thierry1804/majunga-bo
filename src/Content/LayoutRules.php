@@ -14,6 +14,26 @@ final class LayoutRules
     private const MAX_LINE = 200;
     /** Assez pour 50 000 caractères saisis, que le nettoyage peut allonger. */
     private const MAX_HTML = 300000;
+    private const COLOUR = '/^#[0-9a-f]{6}$/Di';
+    private const FILE = '/^[A-Za-z0-9_-]{1,250}\.webp$/D';
+    /** Ce que chaque cible accepte. Miroir de `src/layout/style.ts`. */
+    private const STYLES = [
+        'hero' => ['hide'],
+        'booking' => ['bg', 'space'],
+        'block' => ['bg', 'space', 'hide'],
+        'free' => ['bg', 'color', 'image', 'space', 'hide'],
+        'title' => ['color', 'font', 'align'],
+        'text' => ['color', 'font', 'align', 'size'],
+        'image' => ['align', 'size'],
+        'button' => ['color', 'align', 'size'],
+    ];
+    private const SIZES = ['text' => ['s', 'l'], 'image' => ['s', 'm'], 'button' => ['l']];
+    private const CHOICES = [
+        'space' => ['none', 's', 'l', 'xl'],
+        'hide' => ['phone', 'desktop'],
+        'font' => ['display', 'sans'],
+        'align' => ['left', 'center', 'right'],
+    ];
 
     /**
      * La mise en page réduite à ce qui est prévu, ou null si elle n'est pas acceptable :
@@ -44,12 +64,20 @@ final class LayoutRules
                 if (!preg_match('/^s[a-z0-9]{8}$/D', $id) || null === $columns) {
                     return null;
                 }
-                $sections[] = ['id' => $id, 'type' => 'free', 'hidden' => $hidden, 'columns' => $columns];
+                $style = self::style($section, 'free');
+                if (null === $style) {
+                    return null;
+                }
+                $sections[] = ['id' => $id, 'type' => 'free', 'hidden' => $hidden, 'columns' => $columns] + $style;
             } else {
                 if (!\in_array($id, self::SECTIONS, true) || ('booking' === $id && $hidden)) {
                     return null;
                 }
-                $sections[] = ['id' => $id, 'hidden' => $hidden];
+                $style = self::style($section, \in_array($id, ['hero', 'booking'], true) ? $id : 'block');
+                if (null === $style) {
+                    return null;
+                }
+                $sections[] = ['id' => $id, 'hidden' => $hidden] + $style;
                 ++$blocks;
             }
         }
@@ -79,10 +107,11 @@ final class LayoutRules
                 }
                 $seen[$id] = true;
                 $content = self::content($element);
-                if (null === $content) {
+                $style = null === $content ? null : self::style($element, $element['type']);
+                if (null === $content || null === $style) {
                     return null;
                 }
-                $elements[] = ['id' => $id, 'type' => $element['type']] + $content;
+                $elements[] = ['id' => $id, 'type' => $element['type']] + $content + $style;
             }
             $clean[] = $elements;
         }
@@ -98,7 +127,7 @@ final class LayoutRules
                 $text = self::texts($element['text'] ?? null, self::MAX_LINE);
                 $size = $element['size'] ?? null;
 
-                return null === $text || !\in_array($size, ['large', 'small'], true) ? null : ['size' => $size, 'text' => $text];
+                return null === $text || !\in_array($size, ['xl', 'large', 'small'], true) ? null : ['size' => $size, 'text' => $text];
             case 'text':
                 $html = self::texts($element['html'] ?? null, self::MAX_HTML);
 
@@ -131,6 +160,38 @@ final class LayoutRules
             default:
                 return null;
         }
+    }
+
+    /**
+     * `['style' => …]`, vide sans réglage, ou null si une valeur n'est pas acceptable.
+     * Les réglages que la cible n'a pas sont retirés.
+     */
+    private static function style(array $owner, string $target): ?array
+    {
+        $style = $owner['style'] ?? [];
+        if (!\is_array($style)) {
+            return null;
+        }
+
+        $clean = [];
+        foreach (self::STYLES[$target] ?? [] as $key) {
+            if (!isset($style[$key])) {
+                continue;
+            }
+            $value = $style[$key];
+            $ok = \is_string($value) && match ($key) {
+                'bg', 'color' => 1 === preg_match(self::COLOUR, $value),
+                'image' => 1 === preg_match(self::FILE, $value),
+                'size' => \in_array($value, self::SIZES[$target], true),
+                default => \in_array($value, self::CHOICES[$key], true),
+            };
+            if (!$ok) {
+                return null;
+            }
+            $clean[$key] = $value;
+        }
+
+        return $clean ? ['style' => $clean] : [];
     }
 
     /** Les trois langues au plus, les vides retirées. */
