@@ -318,3 +318,27 @@ CREATE TABLE IF NOT EXISTS site_content (
 INSERT IGNORE INTO doctrine_migration_versions (version, executed_at, execution_time)
 VALUES ('DoctrineMigrations\\Version20261227120000', NOW(), 0);
 ```
+
+## Migration `page_layout` (constructeur de la page d'accueil)
+
+À passer en production **avant** de mettre en ligne le front correspondant.
+
+Avec un accès SSH : `php bin/console doctrine:migrations:migrate --no-interaction`.
+
+Sans SSH, coller dans l'onglet SQL de phpMyAdmin (rejouable sans risque) :
+
+```sql
+CREATE TABLE IF NOT EXISTS page_layout (
+    id INT AUTO_INCREMENT NOT NULL,
+    slot VARCHAR(10) DEFAULT NULL,
+    data LONGTEXT NOT NULL,
+    revision INT NOT NULL,
+    published_at DATETIME DEFAULT NULL COMMENT '(DC2Type:datetime_immutable)',
+    author VARCHAR(180) DEFAULT NULL,
+    UNIQUE INDEX uniq_page_layout_slot (slot),
+    PRIMARY KEY(id)
+) DEFAULT CHARACTER SET utf8mb4 COLLATE `utf8mb4_unicode_ci` ENGINE = InnoDB;
+
+INSERT IGNORE INTO doctrine_migration_versions (version, executed_at, execution_time)
+VALUES ('DoctrineMigrations\\Version20261227140000', NOW(), 0);
+```
