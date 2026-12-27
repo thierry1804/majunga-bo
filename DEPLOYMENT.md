@@ -2,6 +2,17 @@
 
 Ce guide explique comment configurer le déploiement automatique de l'application en production via GitHub Actions et FTP.
 
+## Déploiement automatique (état actuel)
+
+Un push sur `master` envoie `deployment.zip` et `public/_deploy.php` par FTP, puis le workflow
+appelle ce script, qui extrait l'archive, vide `var/cache/prod` et se supprime.
+Cette section remplace les instructions manuelles (`deploy.php`, `DEPLOY_TOKEN`) plus bas.
+
+- Jamais remplacés : les fichiers `.env*`, `var/`, les clés JWT et les `.htaccess` déjà présents.
+- Les migrations ne sont pas lancées : le workflow affiche un avertissement, à traiter à la main
+  avec `php bin/console doctrine:migrations:migrate`.
+- Retour en arrière : les fichiers remplacés (hors `vendor/`) sont dans `var/deploy-backup.zip`.
+
 ## Prérequis
 
 - Un dépôt GitHub configuré

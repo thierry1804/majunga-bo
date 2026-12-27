@@ -9,6 +9,11 @@ on:
 
 env:
   PHP_VERSION: '8.2'
+  API_URL: https://api.madabooking.mg
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -19,6 +24,8 @@ jobs:
     steps:
       - name: Checkout du code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configuration PHP
         uses: shivammathur/setup-php@v2
@@ -52,259 +59,38 @@ jobs:
         run: |
           composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
 
-      - name: Optimisation du cache Symfony
+      - name: Signaler les nouvelles migrations
         run: |
-          php bin/console cache:clear --env=prod --no-debug || true
-          php bin/console cache:warmup --env=prod --no-debug || true
+          before="${{ github.event.before }}"
+          if git cat-file -e "$before^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$before" HEAD -- 'migrations/*.php')
+            if [ -n "$changed" ]; then
+              echo "::warning::Migrations à lancer à la main sur le serveur : $(echo $changed)"
+            fi
+          fi
 
-      - name: Préparation de l'archive ZIP
+      - name: Préparation de l'archive et du script d'extraction
         run: |
-          # Créer un répertoire de déploiement
-          mkdir -p deploy
-          
-          # Créer l'archive ZIP de tout le projet (sauf fichiers sensibles)
-          echo "Création de l'archive ZIP complète..."
-          zip -r deploy/deployment.zip . \
-            -x "*.git*" \
-            -x "*/.env*" \
-            -x "*/.env.local*" \
-            -x "*/.env.*.local" \
-            -x "*/var/cache/*" \
-            -x "*/var/log/*" \
-            -x "*/var/sessions/*" \
-            -x "*/node_modules/*" \
-            -x "*/.DS_Store" \
-            -x "*/Thumbs.db" \
-            -x "*/compose.yaml" \
-            -x "*/compose.override.yaml" \
-            -x "*/*.md" \
-            -x "*/tests/*" \
-            -x "*/.phpunit.result.cache" \
-            -x "*/config/jwt/*.pem" \
-            -x "*/config/secrets/prod/prod.decrypt.private.php"
-          
-          echo "Archive créée : $(du -h deploy/deployment.zip | cut -f1)"
-          
-          # Créer un script PHP complet qui automatise tout
-          cat > deploy/deploy.php << 'PHPEOF'
-          <?php
-          /**
-           * Script de déploiement automatique complet
-           * 
-           * Ce script :
-           * 1. Extrait l'archive deployment.zip
-           * 2. Crée les dossiers nécessaires
-           * 3. Exécute les migrations de base de données
-           * 4. Vide et optimise le cache
-           * 5. Nettoie les fichiers temporaires
-           * 
-           * Utilisation :
-           * - Via le navigateur : https://api.madabooking.mg/deploy.php?token=VOTRE_TOKEN_SECRET
-           * - Via SSH : php deploy.php
-           * 
-           * IMPORTANT : Configurez un token secret dans .env.local : DEPLOY_TOKEN=votre_token_secret
-           * IMPORTANT : Supprimez ce fichier après utilisation pour des raisons de sécurité !
-           */
-          
-          header('Content-Type: text/html; charset=utf-8');
-          
-          $rootPath = __DIR__;
-          $archivePath = $rootPath . '/deployment.zip';
-          
-          // Vérification du token de sécurité (si appelé via HTTP)
-          if (php_sapi_name() !== 'cli') {
-              // Charger .env.local pour vérifier le token
-              $envPath = $rootPath . '/.env.local';
-              $deployToken = null;
-              if (file_exists($envPath)) {
-                  $envContent = file_get_contents($envPath);
-                  if (preg_match('/^DEPLOY_TOKEN=(.+)$/m', $envContent, $matches)) {
-                      $deployToken = trim($matches[1], '"\'');
-                  }
-              }
-              
-              $providedToken = $_GET['token'] ?? null;
-              if ($deployToken && $providedToken !== $deployToken) {
-                  http_response_code(403);
-                  die("<h1>Accès refusé</h1><p>Token invalide. Configurez DEPLOY_TOKEN dans .env.local et utilisez-le dans l'URL : ?token=VOTRE_TOKEN</p>");
-              }
-          }
-          
-          echo "<h1>🚀 Déploiement automatique en cours...</h1>";
-          echo "<pre>";
-          flush();
-          
-          $errors = [];
-          $success = [];
-          
-          // 1. Extraction de l'archive
-          if (!file_exists($archivePath)) {
-              $errors[] = "L'archive deployment.zip n'existe pas";
-              echo "❌ Erreur : L'archive deployment.zip n'existe pas\n";
-          } else {
-              if (!class_exists('ZipArchive')) {
-                  $errors[] = "Extension ZipArchive non disponible";
-                  echo "❌ Erreur : L'extension ZipArchive n'est pas disponible\n";
-              } else {
-                  echo "📦 Étape 1/5 : Extraction de l'archive...\n";
-                  flush();
-                  
-                  try {
-                      $zip = new ZipArchive;
-                      $result = $zip->open($archivePath);
-                      
-                      if ($result === TRUE) {
-                          $zip->extractTo($rootPath);
-                          $zip->close();
-                          echo "✅ Archive extraite avec succès\n";
-                          $success[] = "Archive extraite";
-                      } else {
-                          throw new Exception("Impossible d'ouvrir l'archive. Code : $result");
-                      }
-                  } catch (Exception $e) {
-                      $errors[] = "Erreur lors de l'extraction : " . $e->getMessage();
-                      echo "❌ Erreur : " . $e->getMessage() . "\n";
-                  }
-              }
-          }
-          
-          // 2. Création des dossiers nécessaires
-          echo "\n📁 Étape 2/5 : Création des dossiers...\n";
-          flush();
-          $requiredDirs = ['var/cache', 'var/log', 'var/sessions'];
-          foreach ($requiredDirs as $dir) {
-              $fullPath = $rootPath . '/' . $dir;
-              if (!is_dir($fullPath)) {
-                  if (mkdir($fullPath, 0777, true)) {
-                      echo "✅ Dossier créé : $dir\n";
-                      $success[] = "Dossier $dir créé";
-                  } else {
-                      $errors[] = "Impossible de créer $dir";
-                      echo "❌ Erreur : Impossible de créer $dir\n";
-                  }
-              }
-              if (is_dir($fullPath)) {
-                  chmod($fullPath, 0777);
-              }
-          }
-          
-          // 3. Vérification de l'autoloader
-          $autoloadPath = $rootPath . '/vendor/autoload.php';
-          if (!file_exists($autoloadPath)) {
-              $errors[] = "vendor/autoload.php non trouvé";
-              echo "\n❌ Erreur : vendor/autoload.php non trouvé. L'extraction a peut-être échoué.\n";
-          } else {
-              require_once $autoloadPath;
-              
-              // 4. Exécution des migrations
-              echo "\n🗄️ Étape 3/5 : Exécution des migrations de base de données...\n";
-              flush();
-              
-              try {
-                  require_once $rootPath . '/src/Kernel.php';
-                  $kernel = new \App\Kernel('prod', false);
-                  $kernel->boot();
-                  $application = new \Symfony\Bundle\FrameworkBundle\Console\Application($kernel);
-                  $application->setAutoExit(false);
-                  
-                  // Exécuter les migrations
-                  $input = new \Symfony\Component\Console\Input\ArrayInput([
-                      'command' => 'doctrine:migrations:migrate',
-                      '--no-interaction' => true,
-                      '--env' => 'prod',
-                  ]);
-                  $output = new \Symfony\Component\Console\Output\BufferedOutput();
-                  
-                  $exitCode = $application->run($input, $output);
-                  $migrationOutput = $output->fetch();
-                  
-                  if ($exitCode === 0) {
-                      echo "✅ Migrations exécutées avec succès\n";
-                      if ($migrationOutput) {
-                          echo $migrationOutput . "\n";
-                      }
-                      $success[] = "Migrations exécutées";
-                  } else {
-                      echo "⚠️ Migrations : " . $migrationOutput . "\n";
-                      $errors[] = "Erreur lors des migrations";
-                  }
-              } catch (Exception $e) {
-                  echo "⚠️ Impossible d'exécuter les migrations : " . $e->getMessage() . "\n";
-                  echo "   (Vous pouvez les exécuter manuellement : php bin/console doctrine:migrations:migrate --no-interaction)\n";
-              }
-              
-              // 5. Nettoyage du cache
-              echo "\n🧹 Étape 4/5 : Nettoyage et optimisation du cache...\n";
-              flush();
-              
-              try {
-                  $application = new \Symfony\Bundle\FrameworkBundle\Console\Application($kernel);
-                  $application->setAutoExit(false);
-                  
-                  // Vider le cache
-                  $input = new \Symfony\Component\Console\Input\ArrayInput([
-                      'command' => 'cache:clear',
-                      '--env' => 'prod',
-                      '--no-debug' => true,
-                  ]);
-                  $output = new \Symfony\Component\Console\Output\BufferedOutput();
-                  $application->run($input, $output);
-                  
-                  // Optimiser le cache
-                  $input = new \Symfony\Component\Console\Input\ArrayInput([
-                      'command' => 'cache:warmup',
-                      '--env' => 'prod',
-                      '--no-debug' => true,
-                  ]);
-                  $output = new \Symfony\Component\Console\Output\BufferedOutput();
-                  $application->run($input, $output);
-                  
-                  echo "✅ Cache optimisé\n";
-                  $success[] = "Cache optimisé";
-              } catch (Exception $e) {
-                  echo "⚠️ Erreur lors de l'optimisation du cache : " . $e->getMessage() . "\n";
-              }
-          }
-          
-          // 6. Nettoyage des fichiers temporaires
-          echo "\n🧹 Étape 5/5 : Nettoyage des fichiers temporaires...\n";
-          flush();
-          
-          $filesToDelete = [$archivePath, __FILE__];
-          foreach ($filesToDelete as $file) {
-              if (file_exists($file)) {
-                  if (unlink($file)) {
-                      echo "✅ Fichier supprimé : " . basename($file) . "\n";
-                      $success[] = "Fichier " . basename($file) . " supprimé";
-                  } else {
-                      echo "⚠️ Impossible de supprimer : " . basename($file) . "\n";
-                  }
-              }
-          }
-          
-          // Résumé
-          echo "\n" . str_repeat("=", 50) . "\n";
-          echo "<strong style='color: green;'>✅ Déploiement terminé !</strong>\n\n";
-          echo "Résumé :\n";
-          echo "- Succès : " . count($success) . "\n";
-          echo "- Erreurs : " . count($errors) . "\n";
-          
-          if (!empty($errors)) {
-              echo "\n⚠️ Erreurs rencontrées :\n";
-              foreach ($errors as $error) {
-                  echo "  - $error\n";
-              }
-          }
-          
-          echo "\n" . str_repeat("=", 50) . "\n";
-          echo "</pre>";
-          PHPEOF
-          
-          # Copier le script dans public/ pour qu'il soit accessible via le navigateur
+          build="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          echo "DEPLOY_TOKEN=$token" >> "$GITHUB_ENV"
+
+          echo "$build" > BUILD
           mkdir -p deploy/public
-          cp deploy/deploy.php deploy/public/
-          
-      - name: Déploiement de l'archive ZIP via FTP
+          # Ni configuration (.env*), ni cache construit sur GitHub (var/), ni clés
+          zip -rq deploy/deployment.zip . \
+            -x ".git/*" "*/.git/*" ".github/*" "deploy/*" \
+            -x ".env" ".env.*" "var/*" "node_modules/*" "tests/*" \
+            -x "compose.yaml" "compose.override.yaml" "*.md" "mjnbo.zip" \
+            -x "config/jwt/*.pem" "config/secrets/prod/prod.decrypt.private.php"
+
+          sed -e "s/__TOKEN_HASH__/$(printf %s "$token" | sha256sum | cut -d' ' -f1)/" \
+              -e "s/__EXPIRES__/$(($(date +%s) + 1800))/" \
+              -e "s/__BUILD__/$build/" \
+              .github/deploy/extract.php > deploy/public/_deploy.php
+
+      - name: Envoi par FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.3.4
         with:
           server: ${{ secrets.FTP_SERVER }}
@@ -312,15 +98,17 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD }}
           local-dir: ./deploy/
           server-dir: ${{ secrets.FTP_REMOTE_DIR }}
-          log-level: verbose
           dangerous-clean-slate: false
-          exclude: |
-            **/.git*
-            **/.git*/**
-            **/deploy.php
 
-      - name: Nettoyage
-        if: always()
+      - name: Extraction sur le serveur
         run: |
-          rm -rf deploy
+          status=$(curl -sS --max-time 600 -o response.txt -w '%{http_code}' \
+            -X POST -H "X-Deploy-Token: $DEPLOY_TOKEN" "$API_URL/_deploy.php")
+          cat response.txt
+          if [ "$status" != 200 ] || ! grep -q '^DEPLOY_OK$' response.txt; then
+            echo "::error::Extraction non confirmée (HTTP $status)"
+            exit 1
+          fi
 
+      - name: Vérification de l'API
+        run: curl -sSf --retry 3 --retry-all-errors --max-time 60 -o /dev/null "$API_URL/api/public/tours"
