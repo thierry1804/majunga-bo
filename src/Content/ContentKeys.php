@@ -34,7 +34,7 @@ final class ContentKeys
      *
      * @return array{0: ?string, 1: ?string}
      */
-    public static function accept(string $key, string $locale, mixed $value): array
+    public static function accept(string $key, string $locale, mixed $value, bool $stored = false): array
     {
         if (null !== $value && !\is_string($value)) {
             return [null, 'Valeur invalide.'];
@@ -43,7 +43,7 @@ final class ContentKeys
         if ('' === $value) {
             return [null, null];
         }
-        if ($error = self::check($key, $locale, $value)) {
+        if ($error = self::check($key, $locale, $value, $stored)) {
             return [null, $error];
         }
         if (self::isPage($key)) {
@@ -54,13 +54,14 @@ final class ContentKeys
     }
 
     /** Message d'erreur, ou null si la valeur est acceptable. */
-    public static function check(string $key, string $locale, string $value): ?string
+    public static function check(string $key, string $locale, string $value, bool $stored = false): ?string
     {
         $shared = \in_array($key, self::SHARED, true);
         if ($shared ? '*' !== $locale : !\in_array($locale, self::LOCALES, true)) {
             return 'Langue non reconnue pour ce champ.';
         }
-        if (mb_strlen($value) > match (true) { $shared => 200, self::isPage($key) => 60000, default => 2000 }) {
+        if (mb_strlen($value) > match (true) { $shared => 200, // Le nettoyage allonge le HTML (une apostrophe en fait six) : une page déjà gardée doit pouvoir revenir
+            self::isPage($key) => $stored ? 400000 : 60000, default => 2000 }) {
             return 'Texte trop long.';
         }
 

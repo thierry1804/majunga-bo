@@ -342,3 +342,17 @@ CREATE TABLE IF NOT EXISTS page_layout (
 INSERT IGNORE INTO doctrine_migration_versions (version, executed_at, execution_time)
 VALUES ('DoctrineMigrations\\Version20261227140000', NOW(), 0);
 ```
+
+## Revenir à la version d'avant « Modifier le site » en un seul écran
+
+Depuis cette mise à jour, les lignes de `page_layout` contiennent `{"layout": …, "content": …}`. L'ancien code
+ne sait pas les lire : sans conversion, l'accueil public reviendrait à sa disposition d'origine.
+Avant de remettre l'ancien serveur, sauvegarder la table puis coller dans phpMyAdmin :
+
+```sql
+DELETE FROM page_layout WHERE slot = 'draft';
+DELETE FROM page_layout WHERE JSON_TYPE(JSON_EXTRACT(data, '$.layout')) = 'NULL';
+UPDATE page_layout SET data = JSON_EXTRACT(data, '$.layout') WHERE JSON_CONTAINS_PATH(data, 'one', '$.layout');
+```
+
+Les textes en ligne (`site_content`) ne changent pas. Le brouillon en cours est perdu.

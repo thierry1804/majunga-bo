@@ -153,7 +153,7 @@ class LayoutController extends AbstractController
                 if (!ContentKeys::exists((string) $key)) {
                     return $this->refuse(self::UNKNOWN, 422);
                 }
-                [$value, $error] = ContentKeys::accept((string) $key, (string) $locale, $value);
+                [$value, $error] = ContentKeys::accept((string) $key, (string) $locale, $value, stored: true);
                 if ($error) {
                     return $this->refuse($error, 422);
                 }
@@ -172,18 +172,22 @@ class LayoutController extends AbstractController
     /** Revient à ce qui est en ligne. */
     #[IsGranted('ROLE_EDITOR')]
     #[Route('/layout/discard', name: 'discard', methods: ['POST'])]
-    public function discard(): JsonResponse
+    public function discard(Request $request): JsonResponse
     {
+        $seen = json_decode($request->getContent(), true);
         $published = $this->publishedLayout();
-        $this->drafts->change($published, fn (array $draft) => [
-            'layout' => $published,
-            'content' => $this->drafts->live(),
-            // Un écran resté ouvert ne doit pas remettre ce qui vient d'être abandonné
-            'revision' => $draft['revision'] + 1,
-            'stamp' => $draft['stamp'],
-        ]);
+        // On n'efface que ce qu'on a vu : un brouillon abandonné ne se retrouve pas
+        $discarded = $this->drafts->change($published, fn (array $draft) => ($seen['revision'] ?? null) !== $draft['revision'] || ($seen['stamp'] ?? null) !== $draft['stamp']
+            ? null
+            : [
+                'layout' => $published,
+                'content' => $this->drafts->live(),
+                // Un écran resté ouvert ne doit pas remettre ce qui vient d'être abandonné
+                'revision' => $draft['revision'] + 1,
+                'stamp' => $draft['stamp'],
+            ]);
 
-        return new JsonResponse(['discarded' => true]);
+        return $discarded ? new JsonResponse(['discarded' => true]) : $this->refuse(self::STALE, 409);
     }
 
     /** Met en ligne le brouillon tel qu'il a été vu : disposition et textes ensemble. */

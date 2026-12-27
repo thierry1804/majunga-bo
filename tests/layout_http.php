@@ -244,9 +244,19 @@ try {
     check('remise au texte d\'origine, en brouillon', 204 === call('DELETE', '/api/layout/content/hero.title', null, $jwt['editeur'])[0] && !isset($state()['content']['fr']['hero.title']) && 'Brouillon' === $live()['fr']['hero.title']);
     check('tous les textes d\'un coup (reprise d\'une version)', 200 === call('PUT', '/api/layout/content', ['content' => ['fr' => ['hero.title' => 'Repris']]], $jwt['editeur'])[0] && ['fr' => ['hero.title' => 'Repris']] === $state()['content']);
     check('lot avec une valeur refusée : rien ne change', 422 === call('PUT', '/api/layout/content', ['content' => ['fr' => ['hero.title' => 'Z', 'intrus.x' => 'y']]], $jwt['editeur'])[0] && 'Repris' === $state()['content']['fr']['hero.title']);
+    // Une page déjà nettoyée est plus longue que sa saisie : elle doit pouvoir être reprise
+    $legal = '<p>'.str_repeat("'", 59000).'</p>';
+    $write('page.terms', ['fr' => $legal]);
+    $kept = $state()['content'];
+    check('longue page reprise telle quelle', 200 === call('PUT', '/api/layout/content', ['content' => $kept], $jwt['editeur'])[0]);
+
     $before = $state();
     call('PUT', '/api/layout/draft', ['layout' => $page($ids), 'revision' => $before['revision'], 'features' => 3], $jwt['editeur']);
-    check('abandon du brouillon', 200 === call('POST', '/api/layout/discard', [], $jwt['editeur'])[0]);
+    $seen = $state();
+    $write('hero.city', ['fr' => 'Saisi par un collègue']);
+    check('abandon sans avoir vu les derniers changements : refusé', 409 === call('POST', '/api/layout/discard', ['revision' => $seen['revision'], 'stamp' => $seen['stamp']], $jwt['editeur'])[0] && 'Saisi par un collègue' === $state()['content']['fr']['hero.city']);
+    $now = $state();
+    check('abandon du brouillon', 200 === call('POST', '/api/layout/discard', ['revision' => $now['revision'], 'stamp' => $now['stamp']], $jwt['editeur'])[0]);
     $after = $state();
     check('brouillon revenu à ce qui est en ligne', $moved === $after['layout'] && $after['content'] === $after['published']['content'] && $after['revision'] > $before['revision'] && $after['stamp'] > $before['stamp']);
     $db->executeStatement('DELETE FROM site_content');
